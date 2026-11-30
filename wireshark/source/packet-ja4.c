@@ -163,7 +163,7 @@ typedef struct {
     bool sni;    // only for JA4 client
     int cipher_len; // only for ja4 client
     int ext_len;
-    wmem_strbuf_t *alpn;
+    char alpn[3];
     wmem_strbuf_t *ciphers;
     wmem_strbuf_t *extensions;
     wmem_list_t *sorted_ciphers;    // only for ja4 client
@@ -278,6 +278,18 @@ static int64_t timediff(nstime_t *current, nstime_t *prev) {
     nstime_t result;
     nstime_delta(&result, current, prev);
     return (int64_t)(round(nstime_to_sec(&result)));
+}
+
+static int64_t half_latency_us(const nstime_t *interval) {
+    int64_t interval_us = (int64_t)interval->secs * G_USEC_PER_SEC + interval->nsecs / 1000;
+    return interval_us / 2;
+}
+
+static double latency_ratio(const nstime_t *application, const nstime_t *handshake) {
+    // Dividing in nanoseconds avoids extra rounding from converting each interval to seconds.
+    double application_ns = application->secs * 1e9 + application->nsecs;
+    double handshake_ns = handshake->secs * 1e9 + handshake->nsecs;
+    return round(application_ns / handshake_ns * 10.0) / 10.0;
 }
 
 static int sort_by_string(const void *s1, const void *s2) {
@@ -544,15 +556,30 @@ static void create_sorted_cookies(wmem_strbuf_t **fields, wmem_strbuf_t **values
     );
 }
 
+static void set_ja4s_alpn(ja4_info_t *data, const field_info *field) {
+    // Use the original bytes because the decoded string can replace or truncate them.
+    if (field->length <= 0 || !field->ds_tvb ||
+        !tvb_bytes_exist(field->ds_tvb, field->start, field->length)) {
+        return;
+    }
+
+    uint8_t first = tvb_get_uint8(field->ds_tvb, field->start);
+    uint8_t last = tvb_get_uint8(field->ds_tvb, field->start + field->length - 1);
+    if (g_ascii_isalnum(first) && g_ascii_isalnum(last)) {
+        data->alpn[0] = first;
+        data->alpn[1] = last;
+    } else {
+        static const char hex[] = "0123456789abcdef";
+        data->alpn[0] = hex[first >> 4];
+        data->alpn[1] = hex[last & 0x0f];
+    }
+}
+
 static char *ja4s_r(wmem_allocator_t *scope, ja4_info_t *data) {
     wmem_strbuf_t *display = wmem_strbuf_new(scope, "");
     wmem_strbuf_append_printf(
-        display, "%c%s%02d%c%c_%s_%s", data->proto,
-        val_to_str_const(data->version, ssl_versions, "00"), data->ext_len,
-        (wmem_strbuf_get_len(data->alpn) > 0) ? wmem_strbuf_get_str(data->alpn)[0] : '0',
-        (wmem_strbuf_get_len(data->alpn) > 0)
-            ? wmem_strbuf_get_str(data->alpn)[wmem_strbuf_get_len(data->alpn) - 1]
-            : '0',
+        display, "%c%s%02d%s_%s_%s", data->proto,
+        val_to_str_const(data->version, ssl_versions, "00"), data->ext_len, data->alpn,
         wmem_strbuf_get_str(data->ciphers), wmem_strbuf_get_str(data->extensions)
     );
     return wmem_strbuf_finalize(display);
@@ -563,12 +590,8 @@ static char *ja4s(wmem_allocator_t *scope, ja4_info_t *data) {
     char *_hash =
         g_compute_checksum_for_string(G_CHECKSUM_SHA256, wmem_strbuf_get_str(data->extensions), -1);
     wmem_strbuf_append_printf(
-        display, "%c%s%02d%c%c_%s_%12.12s", data->proto,
-        val_to_str_const(data->version, ssl_versions, "00"), data->ext_len,
-        (wmem_strbuf_get_len(data->alpn) > 0) ? wmem_strbuf_get_str(data->alpn)[0] : '0',
-        (wmem_strbuf_get_len(data->alpn) > 0)
-            ? wmem_strbuf_get_str(data->alpn)[wmem_strbuf_get_len(data->alpn) - 1]
-            : '0',
+        display, "%c%s%02d%s_%s_%12.12s", data->proto,
+        val_to_str_const(data->version, ssl_versions, "00"), data->ext_len, data->alpn,
         wmem_strbuf_get_str(data->ciphers),
         wmem_strbuf_get_len(data->extensions) ? _hash : "000000000000"
     );
@@ -736,7 +759,7 @@ static void init_ja4_data(packet_info *pinfo, ja4_info_t *ja4_data) {
     ja4_data->ciphers = wmem_strbuf_new(pinfo->pool, "");
     ja4_data->extensions = wmem_strbuf_new(pinfo->pool, "");
     ja4_data->signatures = wmem_strbuf_new(pinfo->pool, "");
-    ja4_data->alpn = wmem_strbuf_new(pinfo->pool, "");
+    memcpy(ja4_data->alpn, "00", sizeof(ja4_data->alpn));
 }
 
 static void set_ja4s_extensions(proto_tree *tree, ja4_info_t *data) {
@@ -1023,12 +1046,7 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
             if ((strcmp(field->hfinfo->abbrev, "tls.handshake.extensions_alpn_str") == 0) ||
                 (strcmp(field->hfinfo->abbrev, "dtls.handshake.extensions_alpn_str") == 0)) {
                 if (!alpn_visited) {
-                    const char *alpn_str = fvalue_get_string(get_value_ptr(field));
-                    if (!g_ascii_isalnum(alpn_str[0])) {
-                        wmem_strbuf_append(ja4_data.alpn, "99");
-                    } else {
-                        wmem_strbuf_append(ja4_data.alpn, alpn_str);
-                    }
+                    set_ja4s_alpn(&ja4_data, field);
                     alpn_visited = true;
                 }
             }
@@ -1335,8 +1353,9 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
 
                             bool is_http = false;
                             GPtrArray *proto_http_array = proto_find_first_finfo(tree, proto_http);
-                            if (proto_http_array && proto_http_array->len > 0) {
-                                is_http = true;
+                            if (proto_http_array) {
+                                is_http = proto_http_array->len > 0;
+                                g_ptr_array_free(proto_http_array, true);
                             }
 
                             if ((packet_time != NULL) && !nstime_is_zero(&conn->timestamp_D) &&
@@ -1348,13 +1367,14 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
                                 if (is_http) {
                                     nstime_delta(&latency, &conn->timestamp_B, &conn->timestamp_A);
                                     wmem_strbuf_append_printf(
-                                        display, "%d_%d_tcp", latency.nsecs / 2 / 1000, conn->server_ttl
+                                        display, "%" PRId64 "_%d_tcp", half_latency_us(&latency),
+                                        conn->server_ttl
                                     );
                                     update_tree_item(pinfo->num, hf_ja4ls, wmem_strbuf_get_str(display), "tcp");
 
                                     nstime_delta(&latency, &conn->timestamp_C, &conn->timestamp_B);
                                     wmem_strbuf_append_printf(
-                                        display2, "%d_%d_tcp", latency.nsecs / 2 / 1000,
+                                        display2, "%" PRId64 "_%d_tcp", half_latency_us(&latency),
                                         conn->client_ttl
                                     );
                                     update_tree_item(pinfo->num, hf_ja4l, wmem_strbuf_get_str(display2), "tcp");
@@ -1372,26 +1392,30 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
                                     nstime_delta(&latency, &conn->timestamp_B, &conn->timestamp_A);
                                     nstime_delta(&latency2, &conn->timestamp_E, &conn->timestamp_D);
                                     wmem_strbuf_append_printf(
-                                        display, "%d_%d_%d", latency.nsecs / 2 / 1000, conn->server_ttl,
-                                        latency2.nsecs / 2 / 1000
+                                        display, "%" PRId64 "_%d_%" PRId64,
+                                        half_latency_us(&latency), conn->server_ttl,
+                                        half_latency_us(&latency2)
                                     );
                                     update_tree_item(pinfo->num, hf_ja4ls, wmem_strbuf_get_str(display), "tcp");
 
-                                    double delta = (double)latency2.nsecs / (double)latency.nsecs;
-                                    delta = round(delta * 10.0) / 10.0;
-                                    update_tree_item(pinfo->num, hf_ja4ls_delta, &delta, "tcp");
+                                    if (!nstime_is_zero(&latency)) {
+                                        double delta = latency_ratio(&latency2, &latency);
+                                        update_tree_item(pinfo->num, hf_ja4ls_delta, &delta, "tcp");
+                                    }
 
                                     nstime_delta(&latency, &conn->timestamp_C, &conn->timestamp_B);
                                     nstime_delta(&latency2, &conn->timestamp_F, &conn->timestamp_E);
                                     wmem_strbuf_append_printf(
-                                        display2, "%d_%d_%d", latency.nsecs / 2 / 1000,
-                                        conn->client_ttl, latency2.nsecs / 2 / 1000
+                                        display2, "%" PRId64 "_%d_%" PRId64,
+                                        half_latency_us(&latency), conn->client_ttl,
+                                        half_latency_us(&latency2)
                                     );
                                     update_tree_item(pinfo->num, hf_ja4l, wmem_strbuf_get_str(display2), "tcp");
 
-                                    double delta2 = (double)latency2.nsecs / (double)latency.nsecs;
-                                    delta2 = round(delta2 * 10.0) / 10.0;
-                                    update_tree_item(pinfo->num, hf_ja4l_delta, &delta2, "tcp");
+                                    if (!nstime_is_zero(&latency)) {
+                                        double delta = latency_ratio(&latency2, &latency);
+                                        update_tree_item(pinfo->num, hf_ja4l_delta, &delta, "tcp");
+                                    }
                                     mark_complete(pinfo->num);
                                 }
                             }
@@ -1441,13 +1465,15 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
 
                         nstime_delta(&latency, &conn->timestamp_B, &conn->timestamp_A);
                         wmem_strbuf_append_printf(
-                            display, "%d_%d_quic", latency.nsecs / 2 / 1000, conn->server_ttl
+                            display, "%" PRId64 "_%d_quic", half_latency_us(&latency),
+                            conn->server_ttl
                         );
                         update_tree_item(pinfo->num, hf_ja4ls, wmem_strbuf_get_str(display), "quic");
 
                         nstime_delta(&latency, &conn->timestamp_D, &conn->timestamp_C);
                         wmem_strbuf_append_printf(
-                            display2, "%d_%d_quic", latency.nsecs / 2 / 1000, conn->client_ttl
+                            display2, "%" PRId64 "_%d_quic", half_latency_us(&latency),
+                            conn->client_ttl
                         );
                         update_tree_item(pinfo->num, hf_ja4l, wmem_strbuf_get_str(display2), "quic");
                         mark_complete(pinfo->num);
