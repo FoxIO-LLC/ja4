@@ -22,9 +22,19 @@ redef record X509::Info += {
   ja4x: string &log &default="";
 };
 
+@if(FINGERPRINT::JA4X_raw)
+  redef record X509::Info += {
+    ## The unhashed JA4X: the issuer, subject and extension OID lists.
+    ja4x_r: string &log &default="";
+  };
+@endif
+
 event x509_certificate(f: fa_file, cert_ref: opaque of x509, cert: X509::Certificate) &priority=3 {
   if ( ! FINGERPRINT::JA4X_enabled || ! f$info?$x509 ) {
     return;
   }
   f$info$x509$ja4x = JA4::calculate_ja4x(cert_ref);
+  @if(FINGERPRINT::JA4X_raw)
+    f$info$x509$ja4x_r = JA4::calculate_ja4x(cert_ref, T);
+  @endif
 }
