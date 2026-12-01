@@ -12,22 +12,7 @@ cmake_policy(SET CMP0048 NEW)
 
 project(Ja4 VERSION 0.18.2 DESCRIPTION "Wireshark Ja Plugin" LANGUAGES C)
 
-find_package(Wireshark CONFIG QUIET)
-if(Wireshark_FOUND)
-	set(JA4_WIRESHARK_TARGET epan)
-else()
-	# Debian/Ubuntu's libwireshark-dev ships wireshark.pc but no
-	# WiresharkConfig.cmake, so fall back to pkg-config.
-	find_package(PkgConfig REQUIRED)
-	pkg_check_modules(WIRESHARK REQUIRED IMPORTED_TARGET wireshark)
-	set(JA4_WIRESHARK_TARGET PkgConfig::WIRESHARK)
-
-	string(REPLACE "." ";" _ws_version "${WIRESHARK_VERSION}")
-	list(GET _ws_version 0 Wireshark_MAJOR_VERSION)
-	list(GET _ws_version 1 Wireshark_MINOR_VERSION)
-	pkg_get_variable(Wireshark_PLUGIN_LIBDIR wireshark plugindir)
-	set(Wireshark_INSTALL_PREFIX "${WIRESHARK_PREFIX}")
-endif()
+find_package(Wireshark CONFIG REQUIRED)
 
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
 	set(CMAKE_INSTALL_PREFIX "${Wireshark_INSTALL_PREFIX}"
@@ -35,7 +20,7 @@ if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
 	)
 endif()
 
-if(Wireshark_FOUND AND NOT Wireshark_PLUGINS_ENABLED)
+if(NOT Wireshark_PLUGINS_ENABLED)
 	message(WARNING "Wireshark was compiled without support for plugins")
 endif()
 
@@ -57,7 +42,7 @@ option(USER_INSTALL "Install plugin to the user's home path instead of system-wi
 
 add_library(ja4 MODULE plugin.c packet-ja4.c)
 set_target_properties(ja4 PROPERTIES PREFIX "" DEFINE_SYMBOL "")
-target_link_libraries(ja4 ${JA4_WIRESHARK_TARGET})
+target_link_libraries(ja4 epan)
 target_compile_definitions(ja4 PRIVATE OOT_BUILD)
 
 if(${USER_INSTALL})
