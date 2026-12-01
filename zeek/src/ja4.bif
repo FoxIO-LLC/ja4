@@ -6,6 +6,8 @@ module JA4;
 #include "ja4s.h"
 #include "ja4ssh.h"
 #include "ja4n.h"
+#include "ja4x.h"
+#include "zeek/file_analysis/analyzer/x509/X509.h"
 #include <cmath>
 #include <string>
 #include <cctype>
@@ -75,4 +77,17 @@ function calculate_ja4n%(payload: string, is_v6: bool, first_packet_ts: time%): 
 
     auto fp = FINGERPRINT::JA4N::fingerprint(payload->Bytes(), payload->Len(), is_v6, now);
     return zeek::make_intrusive<zeek::StringVal>(fp);
+%}
+
+## Calculates the JA4X fingerprint of a certificate (FoxIO License 1.1).
+##
+## cert: the certificate handle from x509_certificate.
+## raw: return the unhashed OID lists ("<issuer>_<subject>_<extensions>")
+##      instead of the fingerprint.
+##
+## Returns: the fingerprint, or an empty string if it cannot be computed.
+function calculate_ja4x%(cert: opaque of x509, raw: bool &default=F%): string %{
+    auto* x509 = dynamic_cast<zeek::file_analysis::detail::X509Val*>(cert);
+    auto fp = x509 ? FINGERPRINT::JA4X::compute(x509->GetCertificate(), raw) : std::nullopt;
+    return zeek::make_intrusive<zeek::StringVal>(fp ? *fp : std::string());
 %}
