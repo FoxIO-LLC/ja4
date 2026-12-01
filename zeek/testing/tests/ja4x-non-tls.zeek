@@ -23,11 +23,24 @@ const names = vector("typical-leaf", "multi-valued-rdn", "extension-order-B-reve
                      "no-extensions", "repeated-ou-and-dc", "truncated", "garbage");
 global done = 0;
 
+# Fails the test instead of hanging it if a file never reaches
+# file_state_remove: the missing lines make the diff against the reference
+# fail. Scheduled events also run at shutdown, hence the check.
+event watchdog()
+	{
+	if ( done < |names| )
+		{
+		print fmt("watchdog: %d of %d files done", done, |names|);
+		terminate();
+		}
+	}
+
 event zeek_init()
 	{
 	for ( i in names )
 		Input::add_analysis([$source=names[i] + ".der", $reader=Input::READER_BINARY,
 		                     $mode=Input::MANUAL, $name=names[i]]);
+	schedule 30secs { watchdog() };
 	}
 
 event file_new(f: fa_file)

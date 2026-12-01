@@ -6,7 +6,7 @@
 # @TEST-EXEC: zeek -C -r $TRACES/latest.pcapng %INPUT > replays
 # @TEST-EXEC: test "$(wc -l < replays)" -ge 1
 # @TEST-EXEC: zeek-cut fingerprint ja4x < x509.log | sort | uniq -c | awk '$1 > 1' > output
-# @TEST-EXEC: test "$(zeek-cut ja4x < x509.log | grep -c '^$')" = 0
+# @TEST-EXEC: test "$(zeek-cut ja4x < x509.log | grep -cvE '^[0-9a-f]{12}_[0-9a-f]{12}_[0-9a-f]{12}$')" = 0
 # @TEST-EXEC: btest-diff output
 
 redef X509::caching_required_encounters = 1;

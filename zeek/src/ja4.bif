@@ -7,7 +7,6 @@ module JA4;
 #include "ja4ssh.h"
 #include "ja4x.h"
 #include "zeek/file_analysis/analyzer/x509/X509.h"
-#include <cmath>
 #include <string>
 #include <cctype>
 #include <sstream>
@@ -62,6 +61,6 @@ function calculate_ja4h%(connection_val: any, delimiter: string%): any %{
 ## Returns: the fingerprint, or an empty string if it cannot be computed.
 function calculate_ja4x%(cert: opaque of x509, raw: bool &default=F%): string %{
     auto* x509 = dynamic_cast<zeek::file_analysis::detail::X509Val*>(cert);
-    auto fp = x509 ? FINGERPRINT::JA4X::compute(x509->GetCertificate(), raw) : std::nullopt;
-    return zeek::make_intrusive<zeek::StringVal>(fp ? *fp : std::string());
+    return zeek::make_intrusive<zeek::StringVal>(x509 ? FINGERPRINT::JA4X::compute(x509->GetCertificate(), raw)
+                                                      : std::string());
 %}

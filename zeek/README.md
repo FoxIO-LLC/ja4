@@ -78,7 +78,7 @@ The fingerprint goes in a `ja4x` column on `x509.log`, so every certificate Zeek
 
 Notes:
 
-- The OIDs are read from the certificate as OpenSSL parsed it, not from `x509_get_certificate_string()`, which re-encodes the certificate. For a certificate that is not in canonical DER, that re-encoding (and so `x509.log`'s `fingerprint`) differs from the bytes on the wire; the JA4X is still that of the original certificate.
+- The OIDs are read from the certificate as OpenSSL parsed it, in the order they appear on the wire, even where that is not DER order (an unsorted multi-valued RDN, for example). They are not read from `x509_get_certificate_string()`, which re-encodes the certificate. OpenSSL keeps the original TBSCertificate bytes when it re-encodes, so `x509.log`'s `fingerprint` differs from the SHA-256 of the bytes on the wire only when the encoding outside the TBSCertificate is non-canonical. Either way, the JA4X is that of the certificate as sent.
 - A certificate gets a JA4X only if Zeek sees it: certificates in TLS 1.3 or QUIC handshakes are encrypted, and Zeek does not analyze TLS in connections it picked up mid-stream.
 - OIDs of any length are included, as in the FoxIO Wireshark plugin. Arkime skips OIDs shorter than 3 content octets (such as 1.2.3), so for certificates using those its JA4X differs.
 

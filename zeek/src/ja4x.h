@@ -4,11 +4,7 @@
 //
 // JA4X is part of JA4+ and is licensed under the FoxIO License 1.1, not BSD.
 // See ../../LICENSE and ../../License FAQ.md.
-//
-// This header depends only on OpenSSL, not on Zeek, so the algorithm can be
-// compiled and tested on its own.
 
-#include <optional>
 #include <string>
 
 #include <openssl/x509.h>
@@ -33,7 +29,7 @@ namespace FINGERPRINT::JA4X {
 // With raw set, returns the three comma-separated OID lists joined by "_"
 // instead of hashing them.
 //
-// Returns std::nullopt if cert is null or OpenSSL fails to compute a digest.
-std::optional<std::string> compute(const X509* cert, bool raw = false);
+// Returns an empty string if cert is null.
+std::string compute(const X509* cert, bool raw = false);
 
 } // namespace FINGERPRINT::JA4X
