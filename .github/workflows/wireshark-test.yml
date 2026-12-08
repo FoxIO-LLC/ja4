@@ -5,42 +5,47 @@ on:
     paths:
       - '.github/workflows/wireshark-test.yml'
       - 'wireshark/**'
+      - 'pcap/**'
   pull_request:
     paths:
       - '.github/workflows/wireshark-test.yml'
       - 'wireshark/**'
+      - 'pcap/**'
 
 jobs:
   run-wireshark-tests:
-    name: Run Wireshark tests
+    name: Run Wireshark ${{ matrix.tag }} tests
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: [v5.0.0, v4.6.10]
+    env:
+      WIRESHARK_TAG: ${{ matrix.tag }}
+      CMAKE_BUILD_TYPE: RelWithDebInfo
+      WIRESHARK_RUN_FROM_BUILD_DIRECTORY: '1'
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
-
-      - name: Install required packages
-        run: |
-          sudo add-apt-repository ppa:wireshark-dev/stable
-          sudo apt update
-          sudo apt -y install \
-            cmake \
-            ninja-build \
-            tshark \
-            python3-pytest \
-            libglib2.0-dev \
-            libc-ares-dev
 
       - name: Build Wireshark plugin
         run: |
-          TSHARK_VERSION=$(tshark --version \
-            | head -n1 \
-            | sed -E 's/.* ([0-9]+\.[0-9]+\.[0-9]+).*/\1/')
-          PLUGIN_VERSION=$(echo "$TSHARK_VERSION" | cut -d. -f1,2)
-          sudo ./linux_build.sh v$TSHARK_VERSION
-          sudo cp v$TSHARK_VERSION/build/run/plugins/$PLUGIN_VERSION/epan/ja4.so /usr/lib/x86_64-linux-gnu/wireshark/plugins/$PLUGIN_VERSION/epan
-        working-directory: wireshark/build-scripts
+          ./wireshark/build-scripts/linux_build.sh "$WIRESHARK_TAG"
+          sudo apt-get install -y --no-install-recommends python3-pytest
 
       - name: Run tests
-        run: pytest
-        working-directory: wireshark/test/
+        shell: bash
+        run: |
+          build="$GITHUB_WORKSPACE/wireshark/build-scripts/$WIRESHARK_TAG/build"
+          export PATH="$build/run:$PATH"
+          WIRESHARK_CONFIG_DIR=$(mktemp -d)
+          export WIRESHARK_CONFIG_DIR
+          for tool in tshark editcap; do
+            test "$(command -v "$tool")" = "$build/run/$tool"
+            version=$("$tool" --version | sed -nE '1s/.*\(Wireshark\) ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p')
+            echo "$tool reported $version, expected ${WIRESHARK_TAG#v}"
+            test "$version" = "${WIRESHARK_TAG#v}"
+          done
+          loaded=$(tshark -G plugins | awk -F '\t' '$1 ~ /^ja4\.so *$/ { print $4 }')
+          echo "Loaded $loaded"
+          test "$loaded" -ef "$(cat "$build/ja4-path-$CMAKE_BUILD_TYPE.txt")"
+          /usr/bin/python3 -m pytest wireshark/test

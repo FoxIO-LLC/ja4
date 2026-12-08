@@ -18,9 +18,6 @@ For more details on JA4+ and its implementations in other open-source tools (Zee
     - [Windows](#windows)
     - [tshark](#tshark)
   - [Installing the Plugin](#installing-the-plugin)
-    - [Linux](#linux-1)
-    - [macOS](#macos-1)
-    - [Windows](#windows-1)
 - [Usage](#usage)
   - [Viewing JA4+ Fingerprints in Wireshark](#viewing-ja4-fingerprints-in-wireshark)
   - [Using `tshark` for Command-Line Analysis](#using-tshark-for-command-line-analysis)
@@ -32,6 +29,8 @@ For more details on JA4+ and its implementations in other open-source tools (Zee
     - [Usage in TShark](#usage-in-tshark)
 - [Using a Key File for TLS Decryption](#using-a-key-file-for-tls-decryption)
 - [Testing](#testing)
+  - [Running the Regression Suite](#running-the-regression-suite)
+  - [Regenerating Expected Output](#regenerating-expected-output)
 - [Creating a Release](#creating-a-release)
 - [License](#license)
 
@@ -41,21 +40,30 @@ Download the latest JA4+ Wireshark plugin binaries from the [Releases](https://g
 
 ### Release Assets
 
-Release assets are named as follows:
+Each `wireshark-vX.Y.Z` release includes binaries for both Wireshark series. Choose the asset that matches your Wireshark major and minor version, operating system, and architecture.
 
-- `ja4.so.linux` (Linux)
-- `ja4.so.macos` (macOS)
-- `ja4.dll` (Windows)
-
-These files are attached to a release named like `wireshark-vX.Y.Z`. Choose the appropriate file for your system.
+| Platform | Wireshark 5.0.x | Wireshark 4.6.x |
+|---|---|---|
+| Linux x86-64 | `ja4-ws5.0-linux-x86_64.so` | `ja4-ws4.6-linux-x86_64.so` |
+| macOS arm64 | `ja4-ws5.0-macos-arm64.so` | `ja4-ws4.6-macos-arm64.so` |
+| Windows x64 | `ja4-ws5.0-windows-x64.dll` | `ja4-ws4.6-windows-x64.dll` |
 
 ### Supported Wireshark Versions
 
-Current JA4+ Wireshark plugin releases support Wireshark 4.6.x.
+Wireshark 5.0.x is recommended. Wireshark 4.6.x remains supported. Use the latest patch release of either series.
 
 ## Building
 
-Navigate to the `build-scripts` directory and run the script corresponding to your system. For example, `linux_build.sh` for Linux. The script will automatically clone Wireshark and build the plugin. The resulting binary can be found in `<release-tag>/build/run/plugins/<wireshark-version>/epan/`. It will be named `ja4.so` on Linux or macOS and `ja4.dll` on Windows.
+On Linux or macOS, run the matching script from the repository root.
+
+```sh
+./wireshark/build-scripts/linux_build.sh v5.0.0  # Debian or Ubuntu
+./wireshark/build-scripts/macos_build.sh v5.0.0  # macOS with Xcode tools and Homebrew
+```
+
+Use a 4.6 release tag such as `v4.6.10` if you run Wireshark 4.6.x. The script prints the path to `ja4.so`. Follow the [installation instructions](#installing-the-plugin) to use it with Wireshark.
+
+On Linux distributions other than Debian or Ubuntu, install the build dependencies first and run the script with `JA4_SKIP_DEPS=1`.
 
 ### Building Against an Installed Wireshark
 
@@ -67,20 +75,20 @@ On Debian and Ubuntu, install the development packages first. `wireshark-dev` pr
 sudo apt install wireshark-dev libxxhash-dev
 ```
 
-Then, run the script from `build-scripts`.
+Run these commands from the repository root.
 
 ```sh
-cd build-scripts
+cd wireshark/build-scripts
 ./out_of_tree.sh
 ```
 
-The plugin is built as `build-scripts/build/ja4.so`. Install the plugin as outlined in [Installing the Plugin](#installing-the-plugin).
+Install the resulting `wireshark/build-scripts/build/ja4.so` as described in [Installing the Plugin](#installing-the-plugin).
 
 ## Installing JA4+ Plugin
 
 ### Installing Wireshark
 
-Install Wireshark 4.4.0 or later. The plugin has been tested with Wireshark versions 4.4.0 and 4.6.0.
+Install a [supported Wireshark version](#supported-wireshark-versions).
 
 #### Linux
 
@@ -104,38 +112,19 @@ You can use the `tshark` CLI tool as well. Refer to [Installing tshark](../READM
 
 ### Installing the Plugin
 
-#### Linux
+1. Check your Wireshark version in **About Wireshark** or with `tshark --version` and select the matching asset.
+2. Open **About Wireshark → Folders** or run `tshark -G folders`. Use the `epan` subdirectory of **Personal Plugins** or **Global Plugins**. Create `epan` if needed.
+3. Copy the file there as `ja4.so` on Linux or macOS, or `ja4.dll` on Windows. Restart Wireshark and confirm it appears under **About Wireshark → Plugins** or in `tshark -G plugins`.
 
-1. Move and rename `ja4.so` to the global Wireshark plugins directory:  
-   ```bash
-   sudo mv ja4.so.linux /usr/lib/x86_64-linux-gnu/wireshark/plugins/4.6/epan/ja4.so
-   ```
-   or  
-   ```bash
-   sudo mv ja4.so.linux /usr/lib/wireshark/plugins/4.6/epan/ja4.so
-   ```
-   *(The exact location depends on your system's distribution and Wireshark installation.)*
-2. Start Wireshark.
+Common global paths for the `epan` directory are shown below.
 
-#### macOS
+| Platform | Wireshark 5.0.x | Wireshark 4.6.x |
+|---|---|---|
+| Linux | `/usr/lib/wireshark/plugins/5.0/epan` | `/usr/lib/wireshark/plugins/4.6/epan` |
+| macOS | `/Applications/Wireshark.app/Contents/PlugIns/wireshark/5-0/epan` | `/Applications/Wireshark.app/Contents/PlugIns/wireshark/4-6/epan` |
+| Windows | `C:\Program Files\Wireshark\plugins\5.0\epan` | `C:\Program Files\Wireshark\plugins\4.6\epan` |
 
-1. Move and rename `ja4.so` to the global Wireshark plugins directory:  
-   ```bash
-   sudo mv ja4.so.macos /Applications/Wireshark.app/Contents/PlugIns/wireshark/4-4/epan/ja4.so
-   ```
-2. Start Wireshark.  
-3. If you receive an error, you may need to install glib via brew.
-   ```bash
-   brew install glib
-   ```
-
-#### Windows
-
-1. Copy `ja4.dll` to the global Wireshark plugins directory:  
-   ```txt
-   C:\Program Files\Wireshark\plugins\4.6\epan\
-   ```
-2. Start Wireshark.
+On Debian and Ubuntu the global path may start with `/usr/lib/x86_64-linux-gnu/wireshark`. If the macOS loader reports missing Homebrew libraries, install `glib` and `xxhash` with `brew install glib xxhash`.
 
 ## Usage
 
@@ -267,30 +256,29 @@ For details on generating an SSL key log file, see:
 
 ## Testing
 
-Sample PCAP files for testing the plugin are available in the [`pcap`](../pcap/) directory. These files cover various network protocols and scenarios, including TLS, QUIC, HTTP, SSH, and edge cases. They can be used to verify expected output and assess fingerprinting accuracy.
+### Running the Regression Suite
 
-To automate plugin testing, use the provided scripts in the [`test`](./test/) directory:
+Install Wireshark and the matching JA4+ plugin. With `tshark` and `editcap` from that installation on your `PATH`, run the tests from the repository root.
 
-- **Output Generation:**  
-  Run `generate-output-files.sh` to generate expected output files from the PCAPs using your current version of `tshark` and the JA4 plugin. This script will create `.json` files in `test/testdata/` for each PCAP in the `pcap/` directory.  
-  You can also specify one or more PCAP files as command-line arguments to generate output only for those files:
-  ```bash
-  ./generate-output-files.sh ../../pcap/example1.pcap ../../pcap/example2.pcapng
-  ```
-
-- **Automated Testing:**  
-  The `test_tshark_output.py` script (run with `pytest`) compares the actual output of `tshark` against the generated expected output files. This ensures the plugin produces consistent and correct JA4+ fingerprints.
-
-Example usage:
-```bash
+```sh
 cd wireshark/test
-./generate-output-files.sh
 pytest
+```
+
+The tests compare fingerprint output from the [`pcap`](../pcap/) captures with checked-in expectations.
+
+### Regenerating Expected Output
+
+Use the generator when deliberately updating the expected fingerprint output. Run it with the matching TShark and plugin, then review the fixture diff. Pass one or more PCAP file paths to regenerate only those snapshots. With no arguments, the script regenerates all snapshots.
+
+```sh
+cd wireshark/test
+./generate-output-files.sh ../../pcap/tls-alpn-h2.pcap
 ```
 
 ## Creating a Release
 
-To create a Wireshark plugin release, push a tag starting with `wireshark-`, for example:
+Push a `wireshark-vX.Y.Z` tag to publish a plugin release for both supported Wireshark series.
 
 ```sh
 git tag wireshark-v0.1.1
