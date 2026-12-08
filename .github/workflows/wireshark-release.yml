@@ -71,7 +71,7 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/dist"
           staged="$GITHUB_WORKSPACE/dist/$asset"
           cp "$plugin" "$staged"
-          if [[ "$RUNNER_OS" == macOS ]]; then lipo -verify_arch arm64 "$staged"; fi
+          if [[ "$RUNNER_OS" == macOS ]]; then lipo "$staged" -verify_arch arm64; fi
 
           tshark="$build/$bin/tshark${exe:-}"
           version=$("$tshark" --version | sed -nE '1s/.*\(Wireshark\) ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p')
