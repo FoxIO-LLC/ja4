@@ -167,7 +167,7 @@ For a complete database, see [ja4db.com](https://ja4db.com/)
 
 ## Binaries
 
-Download the latest JA4+ Wireshark plugin from the [Releases](https://github.com/FoxIO-LLC/ja4/releases) page. See [Supported Wireshark Versions](https://github.com/FoxIO-LLC/ja4/tree/main/wireshark#supported-wireshark-versions) for compatibility.
+Download the JA4+ Wireshark plugin from the [Releases](https://github.com/FoxIO-LLC/ja4/releases) page. See the [Wireshark plugin guide](./wireshark/README.md#binaries) for supported versions and installation instructions.
 
 ### Installing tshark
 
@@ -204,24 +204,14 @@ A sample [ja4plus-mapping.csv](./ja4plus-mapping.csv) is also available for quic
 ## Release Process
 
 
-JA4+ uses GitHub Actions to automate releases for its Wireshark and Zeek components. Releases are created by pushing a tag with a specific prefix to the repository, except for Zeek, which uses a pure semantic version (semver) tag. Release assets are named as follows:
-
-- **Wireshark:** `ja4.so.linux`, `ja4.so.macos`, `ja4.dll` (in a release named like `wireshark-vX.Y.Z`)
-
-The following workflows are available:
-
-- **Wireshark Plugin Release:**  
-  Push a tag starting with `wireshark-`, e.g., `wireshark-v0.1.1`, to trigger a release of the Wireshark plugin binaries for all supported platforms.
-
-- **Zeek Release:**  
-  Push a tag that is a pure semantic version (e.g., `v1.2.3`), with no prefix, to trigger a Zeek release. This will automatically create a release on [packages.zeek.org](https://packages.zeek.org/).
+JA4+ uses GitHub Actions to automate releases for its Wireshark and Zeek components.
 
 ### How to Create a Release
 
 1. Ensure your changes are merged into the `main` branch.
 
 2. Create and push a tag for the component you want to release:
-   - For Wireshark, use the appropriate prefix (e.g., `wireshark-v0.1.1`).
+   - For Wireshark, follow the [plugin release instructions](./wireshark/README.md#creating-a-release).
    - For Zeek, use a pure semver tag (e.g., `v1.2.3`).
 
    Example:
