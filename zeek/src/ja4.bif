@@ -63,18 +63,17 @@ function ja4n_classify%(payload: string%): bool %{
 ## Calculates the JA4N fingerprint of one NTP payload (FoxIO License 1.1).
 ##
 ## payload: the UDP payload.
-## is_v6: whether the connection is IPv6.
 ## first_packet_ts: the connection's start time; its whole seconds are the
 ##                  reference point for the timestamp section.
 ##
 ## Returns: the fingerprint, or an empty string if the payload is shorter
 ##          than an NTP header.
-function calculate_ja4n%(payload: string, is_v6: bool, first_packet_ts: time%): string %{
+function calculate_ja4n%(payload: string, first_packet_ts: time%): string %{
     int64_t now = 0;
     if ( std::isfinite(first_packet_ts) && std::fabs(first_packet_ts) < 9.0e15 )
         now = static_cast<int64_t>(std::floor(first_packet_ts));
 
-    auto fp = FINGERPRINT::JA4N::fingerprint(payload->Bytes(), payload->Len(), is_v6, now);
+    auto fp = FINGERPRINT::JA4N::fingerprint(payload->Bytes(), payload->Len(), now);
     return zeek::make_intrusive<zeek::StringVal>(fp);
 %}
 

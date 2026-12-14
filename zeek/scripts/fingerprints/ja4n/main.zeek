@@ -197,7 +197,7 @@ event udp_contents(u: connection, is_orig: bool, contents: string) {
     return;
   }
 
-  st$pending = JA4::calculate_ja4n(contents, is_v6_addr(u$id$orig_h), u$start_time);
+  st$pending = JA4::calculate_ja4n(contents, u$start_time);
 }
 
 # These run between base/protocols/ntp's ntp_message handlers at priority 5,
