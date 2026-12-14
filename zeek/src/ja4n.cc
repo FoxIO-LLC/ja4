@@ -28,8 +28,6 @@ constexpr int64_t RECENT_SECS = 30LL * 24 * 3600;
 // Indexed by the 3-bit NTP mode.
 constexpr char MODE_CODES[] = "0apcsbn7";
 
-constexpr char HEX_DIGITS[] = "0123456789abcdef";
-
 uint32_t read_u32(const uint8_t* p) noexcept {
     return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) | (uint32_t(p[2]) << 8) | uint32_t(p[3]);
 }
@@ -66,6 +64,9 @@ char timestamp_code(uint64_t ts, int64_t now) noexcept {
 // MD5 of its address. The two can't be told apart, so both get this label.
 constexpr char ADDRESS_REFID[] = "addr";
 
+// Stratum 0/1 reference ids that aren't alphanumeric text get this label.
+constexpr char DATA_REFID[] = "data";
+
 bool is_alnum(uint8_t c) noexcept {
     return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
 }
@@ -75,9 +76,9 @@ bool is_alnum(uint8_t c) noexcept {
 //  * stratum 2 and above: ADDRESS_REFID.
 //  * stratum 0 (kiss code) and 1 (clock source name): the bytes as text when
 //    each one is A-Za-z0-9 or a null, with every null written as '0' (so
-//    "GPS\0" is "GPS0"); otherwise the first two bytes in hex. Allowing only
-//    alphanumerics keeps "_" delimiters and anything a log consumer might
-//    interpret out of the fingerprint.
+//    "GPS\0" is "GPS0"); otherwise DATA_REFID. Allowing only alphanumerics
+//    keeps "_" delimiters and anything a log consumer might interpret out of
+//    the fingerprint.
 void append_refid(std::string& out, const uint8_t* refid, uint8_t stratum) {
     if ( read_u32(refid) == 0 ) {
         out += "0000";
@@ -95,16 +96,13 @@ void append_refid(std::string& out, const uint8_t* refid, uint8_t stratum) {
             text = false;
     }
 
-    if ( text ) {
-        for ( int i = 0; i < 4; i++ )
-            out += refid[i] ? char(refid[i]) : '0';
+    if ( ! text ) {
+        out += DATA_REFID;
+        return;
     }
-    else {
-        for ( int i = 0; i < 2; i++ ) {
-            out += HEX_DIGITS[refid[i] >> 4];
-            out += HEX_DIGITS[refid[i] & 0x0f];
-        }
-    }
+
+    for ( int i = 0; i < 4; i++ )
+        out += refid[i] ? char(refid[i]) : '0';
 }
 
 } // namespace
