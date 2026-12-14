@@ -18,12 +18,6 @@ namespace FINGERPRINT::JA4N {
 // mode 6/7 control packets, have no fingerprintable fields.
 inline constexpr size_t HEADER_LEN = 48;
 
-// Returns true when a payload looks enough like NTP for a connection to be
-// fingerprinted: at least a full header, stratum <= 16, version 1-4 and a
-// non-zero mode. The reference applies this only to the first non-empty
-// payload of each direction, never to every packet.
-bool classify(const uint8_t* data, size_t len) noexcept;
-
 // Returns the JA4N fingerprint for one NTP payload, or an empty string when
 // the payload is shorter than HEADER_LEN. Bytes past the header (extension
 // fields, MACs) are ignored.

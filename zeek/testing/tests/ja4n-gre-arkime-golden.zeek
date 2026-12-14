@@ -7,10 +7,13 @@
 #
 # Every message here is a plain 48-byte NTPv4 client or server packet, so each
 # one has an ntp.log record and together they carry all six golden values.
+# conn.log carries the same values per connection, like Arkime's per-session
+# ntp.ja4n field.
 #
 # @TEST-EXEC: zeek -C -r $TRACES/gre-sample.pcap %INPUT
 # @TEST-EXEC: %DIR/../scripts/ja4n-normalize < ntp.log > actual
 # @TEST-EXEC: diff -u arkime-golden actual
+# @TEST-EXEC: %DIR/../scripts/ja4n-conn-normalize < conn.log | diff -u arkime-golden -
 # @TEST-EXEC: %DIR/../scripts/ja4n-check-fields < ntp.log
 # @TEST-EXEC: zeek-cut uid id.orig_h id.orig_p id.resp_h id.resp_p mode ja4n < ntp.log > output
 # @TEST-EXEC: btest-diff output

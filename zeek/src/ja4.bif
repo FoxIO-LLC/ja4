@@ -53,13 +53,6 @@ function calculate_ja4h%(connection_val: any, delimiter: string%): any %{
     return signature;
 %}
 
-## Returns whether an NTP payload qualifies a connection for JA4N
-## fingerprinting. The JA4N script applies this to the first non-empty
-## payload in each direction only, matching the reference implementation.
-function ja4n_classify%(payload: string%): bool %{
-    return zeek::val_mgr->Bool(FINGERPRINT::JA4N::classify(payload->Bytes(), payload->Len()));
-%}
-
 ## Calculates the JA4N fingerprint of one NTP payload (FoxIO License 1.1).
 ##
 ## payload: the UDP payload.
