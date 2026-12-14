@@ -146,19 +146,6 @@ std::string poll_seconds(int8_t poll) {
     return out;
 }
 
-bool classify(const uint8_t* data, size_t len) noexcept {
-    if ( ! data || len < HEADER_LEN )
-        return false;
-
-    if ( data[1] > 16 ) // stratum
-        return false;
-
-    const uint8_t version = (data[0] >> 3) & 0x07;
-    const uint8_t mode = data[0] & 0x07;
-
-    return version >= 1 && version <= 4 && mode != 0;
-}
-
 std::string fingerprint(const uint8_t* data, size_t len, int64_t now) {
     if ( ! data || len < HEADER_LEN )
         return {};

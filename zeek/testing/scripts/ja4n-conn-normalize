@@ -1,0 +1,17 @@
+#! /usr/bin/env bash
+#
+# Reduce conn.log (read from stdin) to one "<endpoint-a>\t<endpoint-b>\t<ja4n>"
+# line per fingerprint in each connection's ja4n field, with the endpoints
+# sorted as in ja4n-normalize, so it can be compared with the same per-
+# connection references. Connections without fingerprints are skipped.
+
+export LC_ALL=C
+
+zeek-cut id.orig_h id.orig_p id.resp_h id.resp_p ja4n |
+    awk -F'\t' 'BEGIN { OFS = "\t" }
+        $5 != "(empty)" && $5 != "-" {
+            a = $1 ":" $2; b = $3 ":" $4; if ( a > b ) { t = a; a = b; b = t }
+            n = split($5, v, ",")
+            for ( i = 1; i <= n; i++ ) print a, b, v[i]
+        }' |
+    sort -u

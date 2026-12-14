@@ -24,6 +24,7 @@
 # @TEST-EXEC: zeek-cut ja4n < ntp.log | awk '$1 != "(empty)" { n++ } END { exit !(NR == 2 && n == 2) }'
 # @TEST-EXEC: %DIR/../scripts/ja4n-normalize < ntp.log > actual
 # @TEST-EXEC: diff -u arkime-golden actual
+# @TEST-EXEC: %DIR/../scripts/ja4n-conn-normalize < conn.log | diff -u arkime-golden -
 # @TEST-EXEC: %DIR/../scripts/ja4n-check-fields < ntp.log
 # @TEST-EXEC: zeek-cut uid id.orig_h id.orig_p id.resp_h id.resp_p mode ja4n < ntp.log > output
 # @TEST-EXEC: btest-diff output

@@ -6,6 +6,12 @@ addresses and start times from their position in CASES, so cases must only
 ever be appended: inserting or reordering one changes every later flow, and
 with it the expected values in testing/tests/ja4n-synthetic.zeek.
 
+Comments and case names that talk about classification refer to the
+classifier in Arkime's ja4plus.c, which only fingerprints a connection once
+the first payload in some direction passes a check. The Zeek plugin
+fingerprints every payload of 48 bytes or more, so for it these cases are
+payloads Arkime skips that should still get fingerprints.
+
 Python 3 standard library only. Output is fully deterministic: no clock,
 randomness or network access, and packets are written in an explicit order.
 
