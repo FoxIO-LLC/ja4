@@ -29,12 +29,10 @@ bool classify(const uint8_t* data, size_t len) noexcept;
 // fields, MACs) are ignored.
 //
 //   data, len  - UDP payload
-//   is_v6      - whether the connection is IPv6, which decides the reference
-//                id section ("ipv4"/"ipv6") for stratum >= 2
 //   now        - whole Unix seconds of the connection's first packet, used to
 //                classify timestamps as recent or not. Using capture time
 //                rather than wall-clock time keeps fingerprints reproducible.
-std::string fingerprint(const uint8_t* data, size_t len, bool is_v6, int64_t now);
+std::string fingerprint(const uint8_t* data, size_t len, int64_t now);
 
 // The poll section: 2^poll seconds in decimal with the decimal point removed,
 // so 6 is "64", 0 is "1", -1 is "05" and -4 is "00625". Exact for all int8_t.

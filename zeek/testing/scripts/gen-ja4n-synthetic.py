@@ -201,7 +201,7 @@ def _cases():
     ]))
 
     # 8. IPv6 vs IPv4 reference ids.
-    add(C("ipv6-stratum-3-refid-is-family", lambda b: [
+    add(C("ipv6-stratum-3-refid-is-addr", lambda b: [
         (SERVER, ntp(mode=4, stratum=3, refid=b"\xde\xad\xbe\xef", xmt=ts(b)), 0)], v6=True))
     add(C("ipv6-stratum-1-refid-is-name", lambda b: [
         (SERVER, ntp(mode=4, stratum=1, refid=b"GPS\0", xmt=ts(b)), 0)], v6=True))

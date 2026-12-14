@@ -4,9 +4,11 @@
 //   (mode)(version)-(leap)-(stratum)-(poll)-(precision)-(rootdelay)(rootdisp)_
 //   (ref)(org)(rec)(xmt)_(refid)_(poll seconds)
 //
-//   e.g. c4-0-1-6-17-02_1111_ipv4_64
+//   e.g. c4-0-1-6-17-02_1111_addr_64
 //
-// This follows the JA4N reference implementation in arkime/ja4 (ja4plus.c).
+// This follows the JA4N reference implementation in arkime/ja4 (ja4plus.c),
+// except for the reference id section, which follows FoxIO's clarification
+// of the JA4N spec (see append_refid()).
 
 #include "ja4n.h"
 
@@ -59,38 +61,45 @@ char timestamp_code(uint64_t ts, int64_t now) noexcept {
     return diff <= RECENT_SECS ? '1' : '2';
 }
 
-bool is_print(uint8_t c) noexcept { return c >= 0x20 && c <= 0x7e; }
+// Stratum 2+ reference ids identify the upstream server (RFC 5905 section
+// 7.3): its IPv4 address, or for an IPv6 server the first four bytes of the
+// MD5 of its address. The two can't be told apart, so both get this label.
+constexpr char ADDRESS_REFID[] = "addr";
 
-// How the reference id is interpreted depends only on the stratum (RFC 5905
-// section 7.3): stratum 0 carries a kiss code, stratum 1 a clock source name,
-// and higher strata an upstream server identifier. For IPv6 peers that
-// identifier is a hash prefix that cannot be told apart from an IPv4 address,
-// so for stratum 2+ only the connection's address family is reported.
-void append_refid(std::string& out, const uint8_t* refid, uint8_t stratum, bool is_v6) {
-    if ( stratum > 1 ) {
-        out += is_v6 ? "ipv6" : "ipv4";
+bool is_alnum(uint8_t c) noexcept {
+    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+
+// The reference id section is always four characters:
+//  * all four bytes zero: "0000", at any stratum.
+//  * stratum 2 and above: ADDRESS_REFID.
+//  * stratum 0 (kiss code) and 1 (clock source name): the bytes as text when
+//    each one is A-Za-z0-9 or a null, with every null written as '0' (so
+//    "GPS\0" is "GPS0"); otherwise the first two bytes in hex. Allowing only
+//    alphanumerics keeps "_" delimiters and anything a log consumer might
+//    interpret out of the fingerprint.
+void append_refid(std::string& out, const uint8_t* refid, uint8_t stratum) {
+    if ( read_u32(refid) == 0 ) {
+        out += "0000";
         return;
     }
 
-    int printable = 0;
-    int nulls = 0;
-    for ( int i = 0; i < 4; i++ ) {
-        if ( is_print(refid[i]) )
-            printable++;
-        else if ( refid[i] == 0 )
-            nulls++;
+    if ( stratum > 1 ) {
+        out += ADDRESS_REFID;
+        return;
     }
 
-    if ( printable == 4 ) {
-        out.append(reinterpret_cast<const char*>(refid), 4);
+    bool text = true;
+    for ( int i = 0; i < 4; i++ ) {
+        if ( refid[i] != 0 && ! is_alnum(refid[i]) )
+            text = false;
     }
-    else if ( printable == 3 && nulls == 1 ) {
+
+    if ( text ) {
         for ( int i = 0; i < 4; i++ )
             out += refid[i] ? char(refid[i]) : '0';
     }
     else {
-        // Hex of the first two bytes keeps the section four characters wide;
-        // an all-zero id therefore becomes "0000".
         for ( int i = 0; i < 2; i++ ) {
             out += HEX_DIGITS[refid[i] >> 4];
             out += HEX_DIGITS[refid[i] & 0x0f];
@@ -152,7 +161,7 @@ bool classify(const uint8_t* data, size_t len) noexcept {
     return version >= 1 && version <= 4 && mode != 0;
 }
 
-std::string fingerprint(const uint8_t* data, size_t len, bool is_v6, int64_t now) {
+std::string fingerprint(const uint8_t* data, size_t len, int64_t now) {
     if ( ! data || len < HEADER_LEN )
         return {};
 
@@ -202,7 +211,7 @@ std::string fingerprint(const uint8_t* data, size_t len, bool is_v6, int64_t now
 
     // Section c: reference id
     out += '_';
-    append_refid(out, refid, stratum, is_v6);
+    append_refid(out, refid, stratum);
 
     // Section d: poll interval in seconds
     out += '_';
