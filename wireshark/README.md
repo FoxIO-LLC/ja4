@@ -10,6 +10,7 @@ For more details on JA4+ and its implementations in other open-source tools (Zee
   - [Release Assets](#release-assets)
   - [Supported Wireshark Versions](#supported-wireshark-versions)
 - [Building](#building)
+  - [Building Against an Installed Wireshark](#building-against-an-installed-wireshark)
 - [Installing JA4+ Plugin](#installing-ja4-plugin)
   - [Installing Wireshark](#installing-wireshark)
     - [Linux](#linux)
@@ -55,6 +56,25 @@ Current JA4+ Wireshark plugin releases support Wireshark 4.6.x.
 ## Building
 
 Navigate to the `build-scripts` directory and run the script corresponding to your system. For example, `linux_build.sh` for Linux. The script will automatically clone Wireshark and build the plugin. The resulting binary can be found in `<release-tag>/build/run/plugins/<wireshark-version>/epan/`. It will be named `ja4.so` on Linux or macOS and `ja4.dll` on Windows.
+
+### Building Against an Installed Wireshark
+
+If Wireshark's development files are installed already, `out_of_tree.sh` builds only the plugin, without building Wireshark.
+
+On Debian and Ubuntu, install the development packages first. `wireshark-dev` provides the CMake package files used by the script, and `libxxhash-dev` provides a library those files link against that `wireshark-dev` doesn't install.
+
+```sh
+sudo apt install wireshark-dev libxxhash-dev
+```
+
+Then, run the script from `build-scripts`.
+
+```sh
+cd build-scripts
+./out_of_tree.sh
+```
+
+The plugin is built as `build-scripts/build/ja4.so`. Install the plugin as outlined in [Installing the Plugin](#installing-the-plugin).
 
 ## Installing JA4+ Plugin
 
