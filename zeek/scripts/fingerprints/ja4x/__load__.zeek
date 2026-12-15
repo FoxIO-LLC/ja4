@@ -1,1 +1,2 @@
-# empty (awaiting Zeek object support)
+# JA4X   X.509 certificate fingerprinting load script
+@load ./main
