@@ -5,6 +5,7 @@ module JA4;
 #include "ja4h.h"
 #include "ja4s.h"
 #include "ja4ssh.h"
+#include "ja4n.h"
 #include "ja4x.h"
 #include "zeek/file_analysis/analyzer/x509/X509.h"
 #include <string>
@@ -50,6 +51,23 @@ function calculate_ja4h%(connection_val: any, delimiter: string%): any %{
     zeek::RecordVal* connection = connection_val->AsRecordVal();
     signature = do_ja4h(connection, delimiter);
     return signature;
+%}
+
+## Calculates the JA4N fingerprint of one NTP payload (FoxIO License 1.1).
+##
+## payload: the UDP payload.
+## first_packet_ts: the connection's start time; its whole seconds are the
+##                  reference point for the timestamp section.
+##
+## Returns: the fingerprint, or an empty string if the payload is shorter
+##          than an NTP header.
+function calculate_ja4n%(payload: string, first_packet_ts: time%): string %{
+    int64_t now = 0;
+    if ( std::isfinite(first_packet_ts) && std::fabs(first_packet_ts) < 9.0e15 )
+        now = static_cast<int64_t>(std::floor(first_packet_ts));
+
+    auto fp = FINGERPRINT::JA4N::fingerprint(payload->Bytes(), payload->Len(), now);
+    return zeek::make_intrusive<zeek::StringVal>(fp);
 %}
 
 ## Calculates the JA4X fingerprint of a certificate (FoxIO License 1.1).
