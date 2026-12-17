@@ -33,6 +33,10 @@ add_wireshark_plugin_library(ja4 epan)
 
 target_link_libraries(ja4 epan)
 
+# The build output directory depends on the Wireshark version and generator.
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/ja4-path-$<CONFIG>.txt"
+    CONTENT "$<TARGET_FILE:ja4>\n" NEWLINE_STYLE UNIX)
+
 install_plugin(ja4 epan)
 
 file(GLOB DISSECTOR_HEADERS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "*.h")

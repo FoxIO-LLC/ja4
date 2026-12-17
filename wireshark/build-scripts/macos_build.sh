@@ -5,44 +5,37 @@
 # JA4 is Open-Source, Licensed under BSD 3-Clause
 # JA4+ (JA4S, JA4H, JA4L, JA4X, JA4SSH, JA4T) are licenced under the FoxIO License 1.1. For full license text, see the repo root.
 
-VER=$1
+set -euo pipefail
 
-if [ -z $VER ]
-then echo "Enter a wireshark version (e.g. wireshark-4.4.0, v4.6.0)"; exit
+version=${1:?Usage: ./macos_build.sh <Wireshark release tag, e.g. v5.0.0>}
+cd -- "$(dirname -- "$0")"
+
+if [[ ! -d "$version" ]]; then
+	git clone --branch "$version" --depth 1 https://gitlab.com/wireshark/wireshark.git "$version"
 fi
 
-if [ ! -d $VER ]
-  then
-    echo "fetching wireshark sources with tag => tags/$VER"
-    git clone -o upstream --branch $VER https://gitlab.com/wireshark/wireshark.git --depth=5000
-    mv wireshark $VER
-    cd $VER
-    git checkout tags/$VER
+git -C "$version" checkout --detach "refs/tags/$version"
 
-    # Prep for macos using wireshark's prep script
-    ./tools/macos-setup-brew.sh
-    brew install speexdsp
-    brew install qt5
-  else
-    cd $VER
+if [[ ${JA4_SKIP_DEPS:-0} != 1 ]]; then
+	setup=tools/os_setup/macos-setup-brew.sh
+	if [[ ! -x "$version/$setup" ]]; then
+		setup=tools/macos-setup-brew.sh
+	fi
+	(cd "$version" && "./$setup" pkgconf brotli c-ares glib gnutls libgcrypt libnghttp2 libxml2 pcre2 speexdsp xxhash)
 fi
 
-rm -rf ./plugins/epan/ja4
-cp -r ../../source ./plugins/epan/ja4
+rm -rf -- "$version/plugins/epan/ja4"
+mkdir -p "$version/plugins/epan/ja4"
+cp -R ../source/. "$version/plugins/epan/ja4/"
 
-if [ ! -d build ]; then
-    mkdir build 
-fi
+build="$version/build"
+config=${CMAKE_BUILD_TYPE:-RelWithDebInfo}
+cmake -S "$version" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE="$config" \
+	-DBUILD_wireshark=OFF -DCUSTOM_PLUGIN_SRC_DIR=plugins/epan/ja4
+cmake --build "$build" --target ja4 tshark editcap copy_data_files
 
-cd build && cmake -DCUSTOM_PLUGIN_SRC_DIR=plugins/epan/ja4 -DBUILD_wireshark=off ../
-echo 'building using make...'
-make -j8
-
-if [ ! -d ../../../../ja4-plugin ]; then  
-  mkdir ../../../../ja4-plugin
-fi
-
-cp `find . -name ja4.so` ../../../../ja4-plugin/
-echo "Your JA4 Plugin is ready at" `find . -name ja4.so`
-
-
+plugin=$(cat "$build/ja4-path-$config.txt")
+test -f "$plugin"
+mkdir -p ../../ja4-plugin
+cp "$plugin" ../../ja4-plugin/
+echo "Your JA4 plugin is ready at $plugin"

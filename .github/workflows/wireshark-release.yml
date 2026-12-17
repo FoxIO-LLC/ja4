@@ -4,111 +4,108 @@ on:
   push:
     tags:
       - wireshark-v[0-9]+.*
+  workflow_dispatch:
 
 jobs:
-  wireshark-linux:
-    runs-on: ubuntu-24.04
-    steps:
-    - name: checkout
-      uses: actions/checkout@v4
-    - name: build
-      run:  cd wireshark/build-scripts && sudo apt update -y && sudo apt install ninja-build -y && sudo ./linux_build.sh v4.6.0
-    - name: rename artifact
-      run: cp ./wireshark/build-scripts/v4.6.0/build/run/plugins/4.6/epan/ja4.so ja4.so.linux
-    - name: upload-linux-ja4
-      uses: actions/upload-artifact@v4
-      with:
-          name: linux-ja4
-          path: ja4.so.linux
-    
-  wireshark-macos:
-    runs-on: macOS-latest
-    steps:
-    - name: checkout
-      uses: actions/checkout@v4
-    - name: build
-      run:  cd wireshark/build-scripts && ./macos_build.sh v4.6.0
-    - name: rename artifact
-      run: cp ./wireshark/build-scripts/v4.6.0/build/run/Wireshark.app/Contents/PlugIns/wireshark/4-6/epan/ja4.so ja4.so.macos
-    - name: upload-macos-ja4
-      uses: actions/upload-artifact@v4
-      with:
-          name: macos-ja4
-          path: ja4.so.macos
-          
-  wireshark-windows:
-    runs-on: windows-2022
+  build:
+    name: Wireshark ${{ matrix.wireshark.series }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2022]
+        wireshark:
+          - { series: '5.0', tag: v5.0.0, macos_target: '14.4' }
+          - { series: '4.6', tag: v4.6.10, macos_target: '12.0' }
+    defaults:
+      run:
+        working-directory: wireshark/build-scripts
+        shell: bash
     env:
-      PLATFORM: x64
-      WIRESHARK_BASE_DIR: C:\Development
-      CMAKE_PREFIX_PATH: D:\a\ja4\Qt\6.2.3\msvc2019_64
-      WIRESHARK_VERSION_EXTRA: -GithubActionBuild
+      WIRESHARK_SERIES: ${{ matrix.wireshark.series }}
+      WIRESHARK_TAG: ${{ matrix.wireshark.tag }}
+      CMAKE_BUILD_TYPE: RelWithDebInfo
+      WIRESHARK_RUN_FROM_BUILD_DIRECTORY: '1'
     steps:
-    - name: checkout
-      uses: actions/checkout@v4
-    - name: create wireshark directory
-      run: mkdir wireshark/build-scripts/wireshark
-    - name: checkout wireshark
-      uses: actions/checkout@v4
-      with:
-          repository: wireshark/wireshark
-          ref: v4.6.0
-          path: wireshark/build-scripts/wireshark
-    - name: add ja4 plugin
-      run: copy -r wireshark/source wireshark/build-scripts/wireshark/plugins/epan/ja4
-    - name: Choco install dependencies
-      run: choco install -y asciidoctorj xsltproc docbook-bundle nsis winflexbison3 cmake
-    - name: Install strawberryperl
-      uses: shogo82148/actions-setup-perl@v1
-      with:
-          perl-version: '5.30'
-          distribution: strawberry
-    - name: Install Qt
-      uses: jurplel/install-qt-action@v3
-      with:
-          arch: win64_msvc2019_64
-          version: 6.2.3
-          modules: 'qt5compat'
-    - name: Add msbuild to PATH
-      uses: microsoft/setup-msbuild@v2
-      with:
-          vs-version: 16.8
-    - name: Set MSVC command prompt
-      uses: ilammy/msvc-dev-cmd@v1
-    - name: Mkdir build directory and copy sources
-      run: mkdir wireshark/build-scripts/wireshark/build 
-    - name: Cmake
-      run: cd wireshark/build-scripts/wireshark/build && cmake -DCUSTOM_PLUGIN_SRC_DIR=plugins/epan/ja4 -DCMAKE_SYSTEM_VERSION="10.0.20348.0" -A x64 ..
-      env:
-          PLATFORM: x64
-          WIRESHARK_BASE_DIR: C:/wireshark-libs
-          QT5_BASE_DIR: C:/Qt/5.12.3/msvc2017_64
-          working-directory: wireshark/build-scripts/wireshark/build
-    - name: Build
-      run: cmake --build . --config RelWithDebInfo
-      working-directory: wireshark/build-scripts/wireshark/build
-    - name: rename artifact
-      run: cp wireshark/build-scripts/wireshark/build/run/RelWithDebInfo/plugins/4.6/epan/ja4.dll ja4.dll
-    - name: upload-windows-ja4
-      uses: actions/upload-artifact@v4
-      with:
-          name: windows-ja4
-          path: ja4.dll
-    
+      - uses: actions/checkout@v4
+
+      - name: Build on Linux
+        if: runner.os == 'Linux'
+        run: ./linux_build.sh "$WIRESHARK_TAG"
+
+      - name: Build on macOS
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.wireshark.macos_target }}
+        run: ./macos_build.sh "$WIRESHARK_TAG"
+
+      - name: Install Windows build tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: choco install -y winflexbison3
+
+      - name: Build on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WIRESHARK_BASE_DIR: ${{ runner.temp }}/wireshark-libs
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tag = $env:WIRESHARK_TAG
+          git clone --branch "$tag" --depth 1 https://gitlab.com/wireshark/wireshark.git "$tag"
+          Copy-Item ../source "$tag/plugins/epan/ja4" -Recurse
+          cmake -S "$tag" -B "$tag/build" -G 'Visual Studio 17 2022' -A x64 -DBUILD_wireshark=OFF -DCUSTOM_PLUGIN_SRC_DIR=plugins/epan/ja4
+          cmake --build "$tag/build" --config "$env:CMAKE_BUILD_TYPE" --parallel --target ja4 tshark editcap copy_data_files
+
+      - name: Stage and verify release binary
+        id: stage
+        run: |
+          case "$RUNNER_OS" in
+            Linux) platform=linux-x86_64; extension=so; bin=run ;;
+            macOS) platform=macos-arm64; extension=so; bin=run/Wireshark.app/Contents/MacOS ;;
+            Windows) platform=windows-x64; extension=dll; bin="run/$CMAKE_BUILD_TYPE"; exe=.exe ;;
+          esac
+          build="$WIRESHARK_TAG/build"
+          plugin=$(cat "$build/ja4-path-$CMAKE_BUILD_TYPE.txt")
+          asset="ja4-ws${WIRESHARK_SERIES}-${platform}.${extension}"
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          staged="$GITHUB_WORKSPACE/dist/$asset"
+          cp "$plugin" "$staged"
+          if [[ "$RUNNER_OS" == macOS ]]; then lipo "$staged" -verify_arch arm64; fi
+
+          tshark="$build/$bin/tshark${exe:-}"
+          version=$("$tshark" --version | sed -nE '1s/.*\(Wireshark\) ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p')
+          echo "TShark reported $version, expected ${WIRESHARK_TAG#v}"
+          test "$version" = "${WIRESHARK_TAG#v}"
+          loaded=$("$tshark" -G plugins | awk -F '\t' '$1 ~ /^ja4\.(so|dll) *$/ { print $4 }' | tr -d '\r')
+          loaded=${loaded//\\//}
+          echo "Wireshark $version loaded $loaded"
+          test "$loaded" -ef "$plugin"
+          result=$("$tshark" -r ../../pcap/tls-alpn-h2.pcap -Y ja4.ja4s -T fields -e frame.number -e ja4.ja4s | tr -d '\r')
+          echo "$result"
+          test "$result" = $'6\tt1204h2_cca9_1428ce7b4018'
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.stage.outputs.asset }}
+          path: dist/${{ steps.stage.outputs.asset }}
+          if-no-files-found: error
+
   release-artifacts:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    needs: [ wireshark-linux, wireshark-macos, wireshark-windows ]
+    needs: build
+    permissions:
+      contents: write
     steps:
-    - uses: actions/checkout@v4
-    - name: download-artifacts
-      uses: actions/download-artifact@v4
-      with:
-        pattern: '*-ja4'
-        merge-multiple: true
-        path: ja4
-    - name: list files
-      run: ls -alR
-    - name: release
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: gh release create ${{ github.ref_name }} ja4/*
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: 'ja4-ws*'
+          merge-multiple: true
+          path: ja4
+      - name: Release both Wireshark series
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag ja4/*

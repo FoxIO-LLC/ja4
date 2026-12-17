@@ -1,5 +1,7 @@
 wireshark/build-scripts/build
 wireshark/build-scripts/wireshark-*
+/wireshark/build-scripts/v*/
+/ja4-plugin/
 .DS_Store
 .vscode/
 __pycache__/
