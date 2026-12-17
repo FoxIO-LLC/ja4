@@ -8,7 +8,10 @@ ROOT_DIR = SCRIPT_DIR.parent.parent # Root directory of the project
 PCAP_DIR = ROOT_DIR / "pcap" # Directory containing PCAP files
 EXPECTED_DIR = SCRIPT_DIR / "testdata" # Directory containing expected output files
 
-pcap_files = sorted(PCAP_DIR.rglob("*.pcap*"))
+pcap_files = sorted(
+    p for p in PCAP_DIR.rglob("*")
+    if p.suffix in (".pcap", ".pcapng")
+)
 if not pcap_files:
     pytest.fail(f"No PCAP files found in {PCAP_DIR.resolve()}")
 
