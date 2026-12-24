@@ -27,7 +27,7 @@ jobs:
       CMAKE_BUILD_TYPE: RelWithDebInfo
       WIRESHARK_RUN_FROM_BUILD_DIRECTORY: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build on Linux
         if: runner.os == 'Linux'
@@ -86,7 +86,7 @@ jobs:
           test "$result" = $'6\tt1204h2_cca9_1428ce7b4018'
           echo "asset=$asset" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.stage.outputs.asset }}
           path: dist/${{ steps.stage.outputs.asset }}
@@ -99,8 +99,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: 'ja4-ws*'
           merge-multiple: true
