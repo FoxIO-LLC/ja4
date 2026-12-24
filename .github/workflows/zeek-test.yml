@@ -24,13 +24,11 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    env:
-      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
     container:
       image: zeek/zeek:8.0.0
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install dependencies
         run: |
