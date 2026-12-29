@@ -42,11 +42,8 @@ static std::string make_a(TransportProto transport_proto,
     else
         ec_stream << std::setw(2) << std::setfill('0') << ext_count;
 
-    // ALPN: first + last character, default "00"
-    std::string alpn_code = "00";
-    if (!alpn.empty() && alpn != "00") {
-        alpn_code = std::string(1, alpn.front()) + std::string(1, alpn.back());
-    }
+    // ALPN section from the server-selected ALPN; the script default is "00"
+    std::string alpn_code = alpn_for_hash_cpp(alpn);
 
     return proto + ver + ec_stream.str() + alpn_code;
 }
