@@ -27,8 +27,7 @@ static std::string make_a(TransportProto transport_proto,
     if (transport_proto == TransportProto::TRANSPORT_UDP &&
         conn_service.find("QUIC") != std::string::npos) {
         proto = "q";
-    } else if (transport_proto != TransportProto::TRANSPORT_TCP && is_dtls_version(version)) {
-        // Not "== UDP": the transport can still be unknown here
+    } else if (transport_proto == TransportProto::TRANSPORT_UDP && is_dtls_version(version)) {
         proto = "d";
     }
 
@@ -73,12 +72,9 @@ zeek::ValPtr do_ja4s(zeek::RecordVal* conn_record, zeek::StringVal* delimiter) {
 
     auto alpn = cast_intrusive<zeek::StringVal>(server_hello->GetField("alpn"))->ToStdString();
 
-    auto conn_data = cast_intrusive<zeek::RecordVal>(conn_record->GetField("conn"));                                                                            
-    TransportProto transport_proto = TransportProto::TRANSPORT_UNKNOWN;                                                                                         
-    if (conn_data && conn_data->HasField("proto")) {                                                                                                            
-        auto proto_val = zeek::cast_intrusive<zeek::EnumVal>(conn_data->GetField("proto"));                                                                     
-        transport_proto = static_cast<TransportProto>(proto_val->AsInt());                                                                                      
-    } 
+    // Not from c$conn: before Zeek 8.0 it's usually not set yet when ssl.log is written
+    auto conn_id = cast_intrusive<zeek::RecordVal>(conn_record->GetField("id"));
+    TransportProto transport_proto = conn_id->GetField("resp_p")->AsPortVal()->PortType();
 
     std::string service = "";
     if (conn_record->HasField("service")) {
