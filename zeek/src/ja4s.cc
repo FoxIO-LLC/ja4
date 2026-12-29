@@ -27,6 +27,9 @@ static std::string make_a(TransportProto transport_proto,
     if (transport_proto == TransportProto::TRANSPORT_UDP &&
         conn_service.find("QUIC") != std::string::npos) {
         proto = "q";
+    } else if (transport_proto != TransportProto::TRANSPORT_TCP && is_dtls_version(version)) {
+        // Not "== UDP": the transport can still be unknown here
+        proto = "d";
     }
 
     std::string ver = "00";
