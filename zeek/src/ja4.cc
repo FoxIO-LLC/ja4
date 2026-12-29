@@ -35,6 +35,9 @@ std::string make_a(TransportProto transport_proto, std::string conn_service, std
     if (transport_proto == TransportProto::TRANSPORT_UDP && 
         conn_service.find("QUIC") != std::string::npos) {
         proto_for_hash = "q";
+    } else if (transport_proto != TransportProto::TRANSPORT_TCP && is_dtls_version(version)) {
+        // Not "== UDP": the transport can still be unknown here
+        proto_for_hash = "d";
     } else {
         proto_for_hash = "t"; // Assume TCP
     }

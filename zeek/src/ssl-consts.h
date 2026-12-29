@@ -23,6 +23,10 @@ inline std::map<uint16_t, std::string> TLS_VERSION_MAPPER = {
     {SSL::DTLSv13, "d3"},
 };
 
+inline bool is_dtls_version(uint32_t version) {
+    return version == SSL::DTLSv10 || version == SSL::DTLSv12 || version == SSL::DTLSv13;
+}
+
 inline std::unordered_set<uint16_t> TLS_GREASE_TYPES = {
     0x0a0a, 0x1a1a, 0x2a2a, 0x3a3a,
     0x4a4a, 0x5a5a, 0x6a6a, 0x7a7a,
