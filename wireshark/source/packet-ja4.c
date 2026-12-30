@@ -243,8 +243,8 @@ typedef struct {
     int pkts;
     int client_pkts;
     int server_pkts;
-    int tcp_client_acks;
-    int tcp_server_acks;
+    int ssh_client_side;
+    int tcp_acks[2];
     wmem_map_t *client_mode;
     wmem_map_t *server_mode;
 
@@ -458,8 +458,7 @@ static conn_info_t *conn_lookup(char proto, int stream) {
         data->pkts = 0;
         data->client_pkts = 0;
         data->server_pkts = 0;
-        data->tcp_client_acks = 0;
-        data->tcp_server_acks = 0;
+        data->ssh_client_side = -1;
         data->tcp_options = NULL;
 
         nstime_set_zero(&data->timestamp_A);
@@ -678,7 +677,7 @@ static char *ja4ssh(wmem_allocator_t *scope, conn_info_t *conn) {
     wmem_strbuf_append_printf(
         display, "c%ds%d_c%ds%d_c%ds%d", get_max_mode(scope, conn->client_mode),
         get_max_mode(scope, conn->server_mode), conn->client_pkts, conn->server_pkts,
-        conn->tcp_client_acks, conn->tcp_server_acks
+        conn->tcp_acks[conn->ssh_client_side], conn->tcp_acks[1 - conn->ssh_client_side]
     );
     return wmem_strbuf_finalize(display);
 }
@@ -931,6 +930,11 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
     int seq = 0;
     int ack = 0;
     int syn = 0;
+    conn_info_t *tcp_conn = NULL;
+    uint32_t tcp_flags = 0;
+    int tcp_src_side = 0;
+    bool ssh_from_server = false;
+    unsigned ssh_dissections = 0;
 
     if (tree == NULL)
         return tvb_captured_length(tvb);
@@ -1280,8 +1284,13 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
 
             if (strcmp(field->hfinfo->abbrev, "tcp.flags") == 0) {
                 conn_info_t *conn = conn_lookup(ja4_data.proto, stream);
+                tcp_conn = conn;
                 // Ignore the congestion bits (ACE).
-                uint32_t tcp_flags = fvalue_get_uinteger(get_value_ptr(field)) & ~0x1C0;
+                tcp_flags = fvalue_get_uinteger(get_value_ptr(field)) & ~0x1C0;
+                // Order the endpoints consistently in both packet directions.
+                tcp_src_side = srcport == dstport
+                                   ? cmp_address(&pinfo->net_src, &pinfo->net_dst) > 0
+                                   : srcport > dstport;
 
                 // SYN for this stream - signal JA4T (SYN set, ACK unset - other flags ignored)
                 if ((tcp_flags & 0x012) == 0x002) {
@@ -1321,12 +1330,6 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
 
                 // ACK for JA4L-S - server latency
                 if ((tcp_flags == 0x010) && (tcp_len == 0)) {
-                    if (dstport == 22) {
-                        conn->tcp_client_acks++;
-                    }
-                    if (srcport == 22) {
-                        conn->tcp_server_acks++;
-                    }
                     srcport = dstport = 0;
 
                     if ((packet_time != NULL) && (nstime_is_zero(&conn->timestamp_C)) &&
@@ -1422,13 +1425,6 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
                         }
                     }
                 }
-
-                // Fix to add JA4SSH when a connection terminates
-                if ((tcp_flags == 0x011) &&
-                    ((srcport == 22) || (dstport == 22))) {
-                    update_tree_item(pinfo->num, hf_ja4ssh, ja4ssh(pinfo->pool, conn), "tcp");
-                    mark_complete(pinfo->num);
-                }
             }
 
             // QUIC JA4L processing
@@ -1495,29 +1491,9 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
             }
             // End of JA4T processing
 
-            if ((strcmp(field->hfinfo->abbrev, "ssh.direction") == 0) &&
-                (pinfo->fd->visited == 0)) {
-                conn_info_t *conn = conn_lookup(ja4_data.proto, stream);
-                conn->pkts++;
-
-                fvalue_get_uinteger64(get_value_ptr(field)) ? conn->server_pkts++
-                                                            : conn->client_pkts++;
-                fvalue_get_uinteger64(get_value_ptr(field))
-                    ? update_mode(tcp_len, conn->server_mode)
-                    : update_mode(tcp_len, conn->client_mode);
-
-                if ((conn->pkts % SAMPLE_COUNT) == 0) {
-                    update_tree_item(pinfo->num, hf_ja4ssh, ja4ssh(pinfo->pool, conn), "ssh");
-                    mark_complete(pinfo->num);
-
-                    // reset conn parameters for the next ssh iteration
-                    conn->tcp_server_acks = conn->tcp_client_acks = conn->client_pkts =
-                        conn->server_pkts = 0;
-                    conn->client_mode =
-                        wmem_map_new(wmem_file_scope(), g_direct_hash, g_direct_equal);
-                    conn->server_mode =
-                        wmem_map_new(wmem_file_scope(), g_direct_hash, g_direct_equal);
-                }
+            if (strcmp(field->hfinfo->abbrev, "ssh.direction") == 0) {
+                ssh_from_server = fvalue_get_uinteger64(get_value_ptr(field)) != 0;
+                ssh_dissections++;
             }
 
             // JA4D processing
@@ -1607,6 +1583,52 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
             }
         }
         g_ptr_array_free(items, true);
+    }
+
+    if (tcp_conn != NULL && !pinfo->fd->visited) {
+        if (tcp_conn->ssh_client_side < 0) {
+            // Use the TCP handshake when available. Midstream captures rely on Wireshark's SSH direction.
+            if (syn == 1 || syn == 2) {
+                tcp_conn->ssh_client_side = tcp_src_side ^ (syn == 2);
+            } else if (ssh_dissections > 0) {
+                tcp_conn->ssh_client_side = tcp_src_side ^ ssh_from_server;
+            }
+        }
+
+        // Keep ACKs from before the first SSH packet, including the handshake ACK.
+        if (tcp_flags == 0x010 && tcp_len == 0) {
+            tcp_conn->tcp_acks[tcp_src_side]++;
+        }
+
+        // Emit the closing fingerprint before counting any SSH data on this frame.
+        if (tcp_flags == 0x011 && (tcp_conn->pkts > 0 || ssh_dissections > 0)) {
+            update_tree_item(pinfo->num, hf_ja4ssh, ja4ssh(pinfo->pool, tcp_conn), "tcp");
+            mark_complete(pinfo->num);
+        }
+
+        // TCP reassembly can produce more than one SSH dissection on a frame.
+        for (unsigned i = 0; i < ssh_dissections; i++) {
+            tcp_conn->pkts++;
+            if (tcp_src_side == tcp_conn->ssh_client_side) {
+                tcp_conn->client_pkts++;
+                update_mode(tcp_len, tcp_conn->client_mode);
+            } else {
+                tcp_conn->server_pkts++;
+                update_mode(tcp_len, tcp_conn->server_mode);
+            }
+
+            if ((tcp_conn->pkts % SAMPLE_COUNT) == 0) {
+                update_tree_item(pinfo->num, hf_ja4ssh, ja4ssh(pinfo->pool, tcp_conn), "ssh");
+                mark_complete(pinfo->num);
+
+                tcp_conn->tcp_acks[0] = tcp_conn->tcp_acks[1] = 0;
+                tcp_conn->client_pkts = tcp_conn->server_pkts = 0;
+                tcp_conn->client_mode =
+                    wmem_map_new(wmem_file_scope(), g_direct_hash, g_direct_equal);
+                tcp_conn->server_mode =
+                    wmem_map_new(wmem_file_scope(), g_direct_hash, g_direct_equal);
+            }
+        }
     }
 
     if (syn == 1) {

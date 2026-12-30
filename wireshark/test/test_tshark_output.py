@@ -1,3 +1,4 @@
+import struct
 import subprocess
 import pytest
 from pathlib import Path
@@ -73,6 +74,92 @@ def test_tshark_output_matches_expected(pcap_file):
     expected_lines = get_expected_output(pcap_file)
 
     assert actual_lines == expected_lines, f"Mismatch for {pcap_file.name}"
+
+
+def _rewrite_ssh_port(source, target, port):
+    # These fixtures are little-endian Ethernet PCAPs with IPv4 SSH traffic.
+    capture = bytearray(source.read_bytes())
+    offset = 24
+    while offset < len(capture):
+        (length,) = struct.unpack_from("<I", capture, offset + 8)
+        eth = offset + 16
+        offset = eth + length
+        ip = eth + 14
+        if capture[eth + 12 : ip] != b"\x08\x00" or capture[ip + 9] != 6:
+            continue
+        tcp = ip + (capture[ip] & 0x0F) * 4
+        src, dst = struct.unpack_from("!HH", capture, tcp)
+        if src != 22 and dst != 22:
+            continue
+        struct.pack_into("!H", capture, tcp if src == 22 else tcp + 2, port)
+
+        # Adjust the TCP checksum for the replaced port word.
+        (checksum,) = struct.unpack_from("!H", capture, tcp + 16)
+        total = (0xFFFF ^ checksum) + (0xFFFF ^ 22) + port
+        total = (total & 0xFFFF) + (total >> 16)
+        total = (total & 0xFFFF) + (total >> 16)
+        struct.pack_into("!H", capture, tcp + 16, 0xFFFF ^ total)
+    target.write_bytes(capture)
+
+
+def _ja4ssh_output(capture, *options):
+    args = ["tshark", "-r", str(capture), *options, "-Y", "ja4.ja4ssh"]
+    args += ["-T", "fields", "-e", "frame.number", "-e", "ja4.ja4ssh"]
+    result = subprocess.run(args, check=True, capture_output=True, text=True)
+    rows = []
+    for row in result.stdout.splitlines():
+        frame, values = row.split("\t")
+        # The postdissector and frame tap can both replay the cached fingerprint.
+        (fingerprint,) = set(values.split(","))
+        rows.append(f"{frame}\t{fingerprint}")
+    return rows
+
+
+@pytest.mark.parametrize("drop_handshake", [False, True], ids=["full", "no-syn"])
+def test_ja4ssh_nonstandard_port(tmp_path, drop_handshake):
+    original = PCAP_DIR / "ssh-r.pcap"
+    remapped = tmp_path / "ssh-r-65000.pcap"
+    _rewrite_ssh_port(original, remapped, 65000)
+
+    frame_offset = 0
+    if drop_handshake:
+        # Drop the SYN and SYN+ACK of the first stream but keep its handshake ACK.
+        for capture in (original, remapped):
+            trimmed = tmp_path / (capture.stem + "-no-syn.pcapng")
+            subprocess.run(
+                ["editcap", str(capture), str(trimmed), "1-2"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        original = tmp_path / "ssh-r-no-syn.pcapng"
+        remapped = tmp_path / "ssh-r-65000-no-syn.pcapng"
+        frame_offset = 2
+
+    expected = _ja4ssh_output(original)
+    # Check the first 200-packet window and the final FIN+ACK.
+    assert expected[0] == f"{286 - frame_offset}\tc64s64_c107s93_c74s10"
+    assert expected[-1] == f"{1851 - frame_offset}\tc64s64_c33s48_c41s2"
+    for pass_options in ((), ("-2",)):
+        assert _ja4ssh_output(original, *pass_options) == expected
+        assert (
+            _ja4ssh_output(remapped, "-d", "tcp.port==65000,ssh", *pass_options)
+            == expected
+        )
+
+
+def test_ja4ssh_heuristic_server_first(tmp_path):
+    original = PCAP_DIR / "ssh-scp-1050.pcap"
+    remapped = tmp_path / "ssh-scp-2222.pcap"
+    _rewrite_ssh_port(original, remapped, 2222)
+
+    expected = _ja4ssh_output(original)
+    assert expected[0] == "247\tc112s1460_c52s148_c41s4"
+    assert _ja4ssh_output(remapped, "--enable-heuristic", "ssh_tcp") == expected
+
+
+def test_ja4ssh_requires_ssh_dissection():
+    assert _ja4ssh_output(PCAP_DIR / "ssh-r.pcap", "--disable-protocol", "ssh") == []
 
 
 @pytest.mark.parametrize(
