@@ -22,12 +22,13 @@ static std::string make_a(TransportProto transport_proto,
                                  const std::string& conn_service,
                                  const std::string& alpn,
                                  int ext_count, 
-                                 uint32_t version) {
+                                 uint32_t version,
+                                 uint32_t record_version) {
     std::string proto = "t";
     if (transport_proto == TransportProto::TRANSPORT_UDP &&
         conn_service.find("QUIC") != std::string::npos) {
         proto = "q";
-    } else if (transport_proto == TransportProto::TRANSPORT_UDP && is_dtls_version(version)) {
+    } else if (is_dtls_version(record_version)) {
         proto = "d";
     }
 
@@ -62,6 +63,8 @@ zeek::ValPtr do_ja4s(zeek::RecordVal* conn_record, zeek::StringVal* delimiter) {
         version = static_cast<uint32_t>(zeek::cast_intrusive<zeek::IntVal>(server_hello->GetField("version"))->AsCount());     
     }
 
+    uint32_t record_version = static_cast<uint32_t>(server_hello->GetField("record_version")->AsCount());
+
     uint32_t cipher = 0;
     if (server_hello->HasField("cipher")) {
         cipher = static_cast<uint32_t>(zeek::cast_intrusive<zeek::IntVal>(server_hello->GetField("cipher"))->AsCount());
@@ -82,7 +85,7 @@ zeek::ValPtr do_ja4s(zeek::RecordVal* conn_record, zeek::StringVal* delimiter) {
         service = table_to_json_string_cpp(service_val->AsTableVal());
     }
 
-    std::string ja4s_a = make_a(transport_proto, service, alpn, static_cast<int>(extension_codes.size()), version);
+    std::string ja4s_a = make_a(transport_proto, service, alpn, static_cast<int>(extension_codes.size()), version, record_version);
 
     char cipher_buf[8];
     snprintf(cipher_buf, sizeof(cipher_buf), "%04x", cipher);

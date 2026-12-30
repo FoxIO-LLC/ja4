@@ -2,12 +2,18 @@
 udp feff dd1 dd1
 udp fefd dd2 dd2
 udp fefc dd3 dd3
-udp 304 t13 t13
+udp 304 d13 d13
+udp ffff d00 d00
+udp fefd,ffff d00
 quic 304 q13 q13
 quic fefc qd3 qd3
 quic fefd qd2 qd2
+quic fefd,ffff q00
 quic feff qd1 qd1
+quic ffff q00 q00
 tcp 304 t13 t13
 tcp fefc td3 td3
 tcp fefd td2 td2
+tcp fefd,ffff t00
 tcp feff td1 td1
+tcp ffff t00 t00
