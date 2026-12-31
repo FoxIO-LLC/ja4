@@ -163,6 +163,46 @@ def test_ja4ssh_requires_ssh_dissection():
 
 
 @pytest.mark.parametrize(
+    "options,discarded_time",
+    [
+        pytest.param([], None, id="single-pass"),
+        pytest.param(["-2"], None, id="two-pass"),
+        pytest.param(["-2", "-R", "frame.time_relative != 20"], "20.000000000", id="reject-syn"),
+        pytest.param(["-2", "-R", "frame.time_relative != 21.25"], "21.250000000",
+                     id="reject-retransmission"),
+    ],
+)
+def test_ja4ts_retransmissions_with_read_filter(options, discarded_time):
+    fingerprint = "65535_2-3-4-1-1-0_1460_7"
+    expected = [
+        ("20.000000000", fingerprint, ""),
+        ("20.250000000", "", fingerprint),
+        ("21.250000000", "", f"{fingerprint}_1"),
+        ("23.250000000", "", f"{fingerprint}_1-2"),
+        ("27.250000000", "", f"{fingerprint}_1-2-R4"),
+    ]
+    result = subprocess.run(
+        [
+            "tshark", "-r", str(PCAP_DIR / "geneve.pcap"), *options,
+            "-Y", "frame.time_relative >= 20 && frame.time_relative < 40",
+            "-T", "fields", "-e", "frame.time_relative", "-e", "ja4.ja4t", "-e", "ja4.ja4ts",
+        ],
+        check=True, capture_output=True, text=True,
+    )
+    actual = []
+    for row in result.stdout.splitlines():
+        timestamp, ja4t, ja4ts = row.split("\t")
+        # With -2 the postdissector and tap can replay the same cached value.
+        (ja4t,) = set(ja4t.split(","))
+        (ja4ts,) = set(ja4ts.split(","))
+        actual.append((timestamp, ja4t, ja4ts))
+
+    # Read filters still dissect rejected packets on the first pass, so a hidden
+    # retransmission contributes to the intervals of subsequent visible packets.
+    assert actual == [row for row in expected if row[0] != discarded_time]
+
+
+@pytest.mark.parametrize(
     "capture,spacing,frame,expected",
     [
         ("sshv1.pcap", "0", 22, ["0_64_0", "0_61_0", "", ""]),
