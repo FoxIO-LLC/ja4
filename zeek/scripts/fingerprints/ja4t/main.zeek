@@ -59,11 +59,19 @@ function get_current_packet_timestamp(): double {
 
 function options_to_ja4t(options: TCP::OptionList): TCP_Options {
   local opts: TCP_Options;
+  local len = 0;
   for ( _, opt in options ) {
-    if ( opt$kind == 0 ) {
-      break;  # EOL
-    }
     opts$option_kinds += opt$kind;
+    len += opt$length;
+    if ( opt$kind == 0 ) {
+      # EOL. The zeros that pad the header to 4 bytes count as well, but
+      # Zeek does not report them.
+      while ( len % 4 != 0 ) {
+        opts$option_kinds += 0;
+        ++len;
+      }
+      break;
+    }
     if ( opt$kind == 2 && opt?$mss ) {
       opts$max_segment_size = opt$mss;
     }
