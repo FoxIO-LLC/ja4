@@ -26,6 +26,7 @@
 #include <epan/packet.h>
 #include <epan/packet_info.h>
 #include <epan/prefs.h>
+#include <epan/proto_data.h>
 #include <epan/tap.h>
 
 #define MAX_SSL_VERSION(a, b) ((a) > (b) ? (a) : (b))
@@ -263,16 +264,14 @@ typedef struct {
 } packet_hash_t;
 
 typedef struct {
-    int frame_number;
     int num_of_hashes;
     wmem_array_t *pkt_hashes;
     bool complete;
-    char *insert_at;
+    const char *insert_at;
 } pkt_info_t;
 
 static wmem_map_t *conn_hash = NULL;
 static wmem_map_t *quic_conn_hash = NULL;
-static wmem_map_t *packet_table = NULL;
 
 static int64_t timediff(nstime_t *current, nstime_t *prev) {
     nstime_t result;
@@ -308,23 +307,20 @@ static proto_tree *locate_tree(proto_tree *tree, const char *s) {
     return position;
 }
 
-static pkt_info_t *packet_table_lookup(int frame_number) {
-    pkt_info_t *data = wmem_map_lookup(packet_table, GINT_TO_POINTER(frame_number));
-    if (data == NULL) {
-        data = wmem_new0(wmem_file_scope(), pkt_info_t);
-        data->pkt_hashes = wmem_array_new(wmem_file_scope(), sizeof(packet_hash_t));
-        data->frame_number = frame_number;
-        data->num_of_hashes = 0;
-        data->complete = false;
-        data->insert_at = NULL;
-        wmem_map_insert(packet_table, GINT_TO_POINTER(frame_number), data);
-    }
-    return data;
+static pkt_info_t *get_cached_fingerprints(packet_info *pinfo) {
+    return p_get_proto_data(wmem_file_scope(), pinfo, proto_ja4, 0);
 }
 
-static void update_tree_item(int frame_number, int field, const void *data, const char *insert_at) {
-    // Store in packet table for column display
-    pkt_info_t *pi = packet_table_lookup(frame_number);
+static void update_tree_item(packet_info *pinfo, int field, const void *data, const char *insert_at) {
+    pkt_info_t *pi = get_cached_fingerprints(pinfo);
+    if (pi == NULL) {
+        pi = wmem_new0(wmem_file_scope(), pkt_info_t);
+        pi->pkt_hashes = wmem_array_new(wmem_file_scope(), sizeof(packet_hash_t));
+        // Read filters can reuse a rejected packet's number. Attach the cache to
+        // its frame data so only this packet can replay it on a later pass.
+        p_add_proto_data(wmem_file_scope(), pinfo, proto_ja4, 0, pi);
+    }
+
     if (!pi->complete) {
         packet_hash_t *recorded_hash = wmem_new0(wmem_file_scope(), packet_hash_t);
         recorded_hash->hf_field = field;
@@ -341,13 +337,14 @@ static void update_tree_item(int frame_number, int field, const void *data, cons
         }
         wmem_array_append(pi->pkt_hashes, recorded_hash, 1);
         pi->num_of_hashes++;
-        pi->insert_at = (char *)insert_at;
+        pi->insert_at = insert_at;
     }
 }
 
-static void mark_complete(int frame_number) {
-    pkt_info_t *pi = packet_table_lookup(frame_number);
-    pi->complete = true;
+static void mark_complete(packet_info *pinfo) {
+    pkt_info_t *pi = get_cached_fingerprints(pinfo);
+    if (pi != NULL)
+        pi->complete = true;
 }
 
 // Wireshark columns only work if the hash is added to the tree and displayed
@@ -355,9 +352,9 @@ static void mark_complete(int frame_number) {
 // Tshark OTOH takes both values from the JA4 tree as well as from here to show them
 // when using the -T fields option
 static int
-display_hashes_from_packet_table(proto_tree *tree, tvbuff_t *tvb, int frame_number) {
-    pkt_info_t *pi = packet_table_lookup(frame_number);
-    if ((pi->complete) && (pi->insert_at)) {
+display_cached_fingerprints(proto_tree *tree, tvbuff_t *tvb, packet_info *pinfo) {
+    pkt_info_t *pi = get_cached_fingerprints(pinfo);
+    if (pi != NULL && pi->complete && pi->insert_at) {
         proto_tree *tree_location = locate_tree(tree, pi->insert_at);
         if (tree_location == NULL) {
             // In non-visible trees the host protocol subtree may be absent/faked.
@@ -939,7 +936,7 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
     if (tree == NULL)
         return tvb_captured_length(tvb);
 
-    int hashes = display_hashes_from_packet_table(tree, tvb, pinfo->num);
+    int hashes = display_cached_fingerprints(tree, tvb, pinfo);
     if (hashes > 0)
         return tvb_captured_length(tvb);
 
@@ -1003,8 +1000,8 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
                 if (handshake_type == 2) {
                     set_ja4_ciphers(tree, &ja4_data);
                     set_ja4s_extensions(tree, &ja4_data);
-                    update_tree_item(pinfo->num, hf_ja4s, ja4s(pinfo->pool, &ja4_data), proto);
-                    update_tree_item(pinfo->num, hf_ja4s_raw, ja4s_r(pinfo->pool, &ja4_data), proto);
+                    update_tree_item(pinfo, hf_ja4s, ja4s(pinfo->pool, &ja4_data), proto);
+                    update_tree_item(pinfo, hf_ja4s_raw, ja4s_r(pinfo->pool, &ja4_data), proto);
                 }
 
                 // Again for DTLS, we break
@@ -1373,15 +1370,15 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
                                         display, "%" PRId64 "_%d_tcp", half_latency_us(&latency),
                                         conn->server_ttl
                                     );
-                                    update_tree_item(pinfo->num, hf_ja4ls, wmem_strbuf_get_str(display), "tcp");
+                                    update_tree_item(pinfo, hf_ja4ls, wmem_strbuf_get_str(display), "tcp");
 
                                     nstime_delta(&latency, &conn->timestamp_C, &conn->timestamp_B);
                                     wmem_strbuf_append_printf(
                                         display2, "%" PRId64 "_%d_tcp", half_latency_us(&latency),
                                         conn->client_ttl
                                     );
-                                    update_tree_item(pinfo->num, hf_ja4l, wmem_strbuf_get_str(display2), "tcp");
-                                    mark_complete(pinfo->num);
+                                    update_tree_item(pinfo, hf_ja4l, wmem_strbuf_get_str(display2), "tcp");
+                                    mark_complete(pinfo);
                                 }
                             }
 
@@ -1399,11 +1396,11 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
                                         half_latency_us(&latency), conn->server_ttl,
                                         half_latency_us(&latency2)
                                     );
-                                    update_tree_item(pinfo->num, hf_ja4ls, wmem_strbuf_get_str(display), "tcp");
+                                    update_tree_item(pinfo, hf_ja4ls, wmem_strbuf_get_str(display), "tcp");
 
                                     if (!nstime_is_zero(&latency)) {
                                         double delta = latency_ratio(&latency2, &latency);
-                                        update_tree_item(pinfo->num, hf_ja4ls_delta, &delta, "tcp");
+                                        update_tree_item(pinfo, hf_ja4ls_delta, &delta, "tcp");
                                     }
 
                                     nstime_delta(&latency, &conn->timestamp_C, &conn->timestamp_B);
@@ -1413,13 +1410,13 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
                                         half_latency_us(&latency), conn->client_ttl,
                                         half_latency_us(&latency2)
                                     );
-                                    update_tree_item(pinfo->num, hf_ja4l, wmem_strbuf_get_str(display2), "tcp");
+                                    update_tree_item(pinfo, hf_ja4l, wmem_strbuf_get_str(display2), "tcp");
 
                                     if (!nstime_is_zero(&latency)) {
                                         double delta = latency_ratio(&latency2, &latency);
-                                        update_tree_item(pinfo->num, hf_ja4l_delta, &delta, "tcp");
+                                        update_tree_item(pinfo, hf_ja4l_delta, &delta, "tcp");
                                     }
-                                    mark_complete(pinfo->num);
+                                    mark_complete(pinfo);
                                 }
                             }
                         }
@@ -1464,15 +1461,15 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
                             display, "%" PRId64 "_%d_quic", half_latency_us(&latency),
                             conn->server_ttl
                         );
-                        update_tree_item(pinfo->num, hf_ja4ls, wmem_strbuf_get_str(display), "quic");
+                        update_tree_item(pinfo, hf_ja4ls, wmem_strbuf_get_str(display), "quic");
 
                         nstime_delta(&latency, &conn->timestamp_D, &conn->timestamp_C);
                         wmem_strbuf_append_printf(
                             display2, "%" PRId64 "_%d_quic", half_latency_us(&latency),
                             conn->client_ttl
                         );
-                        update_tree_item(pinfo->num, hf_ja4l, wmem_strbuf_get_str(display2), "quic");
-                        mark_complete(pinfo->num);
+                        update_tree_item(pinfo, hf_ja4l, wmem_strbuf_get_str(display2), "quic");
+                        mark_complete(pinfo);
                     }
                 }
             }
@@ -1602,8 +1599,8 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
 
         // Emit the closing fingerprint before counting any SSH data on this frame.
         if (tcp_flags == 0x011 && (tcp_conn->pkts > 0 || ssh_dissections > 0)) {
-            update_tree_item(pinfo->num, hf_ja4ssh, ja4ssh(pinfo->pool, tcp_conn), "tcp");
-            mark_complete(pinfo->num);
+            update_tree_item(pinfo, hf_ja4ssh, ja4ssh(pinfo->pool, tcp_conn), "tcp");
+            mark_complete(pinfo);
         }
 
         // TCP reassembly can produce more than one SSH dissection on a frame.
@@ -1618,8 +1615,8 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
             }
 
             if ((tcp_conn->pkts % SAMPLE_COUNT) == 0) {
-                update_tree_item(pinfo->num, hf_ja4ssh, ja4ssh(pinfo->pool, tcp_conn), "ssh");
-                mark_complete(pinfo->num);
+                update_tree_item(pinfo, hf_ja4ssh, ja4ssh(pinfo->pool, tcp_conn), "ssh");
+                mark_complete(pinfo);
 
                 tcp_conn->tcp_acks[0] = tcp_conn->tcp_acks[1] = 0;
                 tcp_conn->client_pkts = tcp_conn->server_pkts = 0;
@@ -1632,8 +1629,8 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
     }
 
     if (syn == 1) {
-        update_tree_item(pinfo->num, hf_ja4t, ja4t(pinfo->pool, &ja4t_data, NULL), "tcp");
-        mark_complete(pinfo->num);
+        update_tree_item(pinfo, hf_ja4t, ja4t(pinfo->pool, &ja4t_data, NULL), "tcp");
+        mark_complete(pinfo);
     }
     if (syn == 2) {
         conn_info_t *conn = conn_lookup(ja4_data.proto, stream);
@@ -1643,8 +1640,8 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
         if (conn->tcp_options == NULL)
             conn->tcp_options =
                 wmem_strbuf_dup(wmem_file_scope(), ja4t_data.tcp_options);
-        update_tree_item(pinfo->num, hf_ja4ts, ja4t(pinfo->pool, &ja4t_data, conn), "tcp");
-        mark_complete(pinfo->num);
+        update_tree_item(pinfo, hf_ja4ts, ja4t(pinfo->pool, &ja4t_data, conn), "tcp");
+        mark_complete(pinfo);
     }
 
     if (syn == 3) {
@@ -1656,16 +1653,16 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
             wmem_strbuf_append(
                 ja4t_data.tcp_options, wmem_strbuf_get_str(conn->tcp_options)
             );
-        update_tree_item(pinfo->num, hf_ja4ts, ja4t(pinfo->pool, &ja4t_data, conn), "tcp");
-        mark_complete(pinfo->num);
+        update_tree_item(pinfo, hf_ja4ts, ja4t(pinfo->pool, &ja4t_data, conn), "tcp");
+        mark_complete(pinfo);
     }
 
     if (handshake_type == 2) {
         set_ja4_ciphers(tree, &ja4_data);
         set_ja4s_extensions(tree, &ja4_data);
-        update_tree_item(pinfo->num, hf_ja4s, ja4s(pinfo->pool, &ja4_data), proto);
-        update_tree_item(pinfo->num, hf_ja4s_raw, ja4s_r(pinfo->pool, &ja4_data), proto);
-        mark_complete(pinfo->num);
+        update_tree_item(pinfo, hf_ja4s, ja4s(pinfo->pool, &ja4_data), proto);
+        update_tree_item(pinfo, hf_ja4s_raw, ja4s_r(pinfo->pool, &ja4_data), proto);
+        mark_complete(pinfo);
     }
 
     if (IS_CERTIFICATE_HANDSHAKE(handshake_type)) {
@@ -1676,10 +1673,10 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
                 wmem_strbuf_get_str(current_cert->oids[1]),
                 wmem_strbuf_get_str(current_cert->oids[2])
             );
-            update_tree_item(pinfo->num, hf_ja4x_raw, wmem_strbuf_get_str(current_cert->raw), proto);
-            update_tree_item(pinfo->num, hf_ja4x, ja4x(pinfo->pool, current_cert), proto);
+            update_tree_item(pinfo, hf_ja4x_raw, wmem_strbuf_get_str(current_cert->raw), proto);
+            update_tree_item(pinfo, hf_ja4x, ja4x(pinfo->pool, current_cert), proto);
         }
-        mark_complete(pinfo->num);
+        mark_complete(pinfo);
     }
 
     if (http_req != -100) {
@@ -1704,10 +1701,10 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
         if (ja4h_data.http2 == true) {
             http_proto = "http2";
         }
-        update_tree_item(pinfo->num, hf_ja4h, ja4h(pinfo->pool, &ja4h_data), http_proto);
-        update_tree_item(pinfo->num, hf_ja4h_raw, ja4h_r(pinfo->pool, &ja4h_data), http_proto);
-        update_tree_item(pinfo->num, hf_ja4h_raw_original, ja4h_ro(pinfo->pool, &ja4h_data), http_proto);
-        mark_complete(pinfo->num);
+        update_tree_item(pinfo, hf_ja4h, ja4h(pinfo->pool, &ja4h_data), http_proto);
+        update_tree_item(pinfo, hf_ja4h_raw, ja4h_r(pinfo->pool, &ja4h_data), http_proto);
+        update_tree_item(pinfo, hf_ja4h_raw_original, ja4h_ro(pinfo->pool, &ja4h_data), http_proto);
+        mark_complete(pinfo);
     }
 
     if (ja4d_data.proto != 0) {
@@ -1719,8 +1716,8 @@ static int dissect_ja4(tvbuff_t *tvb, packet_info *pinfo, proto_tree *tree, void
             dhcp_proto = "dhcpv6";
         }
 
-        update_tree_item(pinfo->num, hf_ja4d, ja4d(pinfo->pool, &ja4d_data), dhcp_proto);
-        mark_complete(pinfo->num);
+        update_tree_item(pinfo, hf_ja4d, ja4d(pinfo->pool, &ja4d_data), dhcp_proto);
+        mark_complete(pinfo);
     }
 
     return tvb_reported_length(tvb);
@@ -1730,7 +1727,7 @@ static tap_packet_status tap_all(
     void *tapdata _U_, packet_info *pinfo, epan_dissect_t *edt, const void *data _U_,
     tap_flags_t flags _U_
 ) {
-    display_hashes_from_packet_table(edt->tree, edt->tvb, pinfo->num);
+    display_cached_fingerprints(edt->tree, edt->tvb, pinfo);
     return TAP_PACKET_DONT_REDRAW;;
 }
 
@@ -1749,7 +1746,6 @@ static void init_globals(void) {
 
     conn_hash = wmem_map_new_autoreset(wmem_epan_scope(), wmem_file_scope(), g_direct_hash, g_direct_equal);
     quic_conn_hash = wmem_map_new_autoreset(wmem_epan_scope(), wmem_file_scope(), g_direct_hash, g_direct_equal);
-    packet_table = wmem_map_new_autoreset(wmem_epan_scope(), wmem_file_scope(), g_direct_hash, g_direct_equal);
 
     if (proto_is_protocol_enabled(find_protocol_by_id(proto_ja4))) {
         GString *ret = register_tap_listener("frame", &frame_tapdata, NULL, TL_REQUIRES_PROTO_TREE, NULL, tap_all, NULL, NULL);
