@@ -7,6 +7,10 @@ export {
     # or the TLS record
     version: count &optional;
 
+    # The version in the record header. Zeek only accepts a DTLS version there
+    # for DTLS, unlike in supported_versions
+    record_version: count &default=0;
+
     # The cipher suites offered by the client, GREASE removed
     cipher_suites: vector of count &default=vector();
 
@@ -74,6 +78,7 @@ event ssl_client_hello(c: connection, version: count, record_version: count, pos
   }
   c$fp$client_hello$cipher_suites = no_grease_ciphers;
   c$fp$client_hello$compression_methods = no_grease_comp_methods;
+  c$fp$client_hello$record_version = record_version;
   c$fp$client_hello$is_complete = T;
 }
 

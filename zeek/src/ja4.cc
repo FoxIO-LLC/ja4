@@ -29,12 +29,14 @@ std::string c_hash(std::string input) {
 }
 
 std::string make_a(TransportProto transport_proto, std::string conn_service, std::vector<std::string> sni, std::vector<std::string> alpns, std::vector<uint32_t> cipher_suites,
-                    std::vector<uint32_t> extension_codes, int version) {
+                    std::vector<uint32_t> extension_codes, int version, uint32_t record_version) {
     // Get SSL protocol type
     std::string proto_for_hash = "0";
     if (transport_proto == TransportProto::TRANSPORT_UDP && 
         conn_service.find("QUIC") != std::string::npos) {
         proto_for_hash = "q";
+    } else if (is_dtls_version(record_version)) {
+        proto_for_hash = "d";
     } else {
         proto_for_hash = "t"; // Assume TCP
     }
@@ -97,7 +99,6 @@ zeek::ValPtr do_ja4(zeek::RecordVal* conn_record, zeek::StringVal* delimiter) {
 
     zeek::IntrusivePtr<zeek::RecordVal> fingerprint = cast_intrusive<zeek::RecordVal>(conn_record->GetField("fp"));
     zeek::IntrusivePtr<zeek::RecordVal> client_hello = cast_intrusive<zeek::RecordVal>(fingerprint->GetField("client_hello"));
-    zeek::IntrusivePtr<zeek::RecordVal> conn_data = cast_intrusive<zeek::RecordVal>(conn_record->GetField("conn"));
     
     bool sni_exists = client_hello->HasField("sni");
     std::vector<std::string> sni;
@@ -177,16 +178,12 @@ zeek::ValPtr do_ja4(zeek::RecordVal* conn_record, zeek::StringVal* delimiter) {
         service = table_to_json_string_cpp(service_table);
     }
     
-    // conn_data (c$conn) is &optional — may not exist yet
-    zeek::IntrusivePtr<zeek::EnumVal> protocol_enum_val;
-    TransportProto transport_proto = TransportProto::TRANSPORT_UNKNOWN;
-    if (conn_data && conn_data->HasField("proto")) {
-        zeek::IntrusivePtr<zeek::Val> proto_val = conn_data->GetField("proto");
-        protocol_enum_val = zeek::cast_intrusive<zeek::EnumVal>(proto_val);
-        transport_proto = static_cast<TransportProto>(protocol_enum_val->AsInt());
-    }
+    // Not from c$conn: before Zeek 8.0 it's usually not set yet when ssl.log is written
+    auto conn_id = cast_intrusive<zeek::RecordVal>(conn_record->GetField("id"));
+    TransportProto transport_proto = conn_id->GetField("resp_p")->AsPortVal()->PortType();
+    uint32_t record_version = static_cast<uint32_t>(client_hello->GetField("record_version")->AsCount());
 
-    std::string ja4_a = make_a(transport_proto, service, sni, alpns, cipher_suites, extension_codes, version);
+    std::string ja4_a = make_a(transport_proto, service, sni, alpns, cipher_suites, extension_codes, version, record_version);
     std::vector<uint32_t> ja4_b = cipher_suites; 
 
 

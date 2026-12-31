@@ -6,6 +6,10 @@ export {
     # or the TLS record
     version: count &optional;
 
+    # The version in the record header. Zeek only accepts a DTLS version there
+    # for DTLS, unlike in supported_versions
+    record_version: count &default=0;
+
     cipher: count &optional;
 
     # The extensions present in the ServerHello, GREASE removed
@@ -30,6 +34,7 @@ event ssl_server_hello(c: connection, version: count, record_version: count, pos
     c$fp$server_hello$version = version;
   }
   c$fp$server_hello$cipher = cipher;
+  c$fp$server_hello$record_version = record_version;
   c$fp$server_hello$is_complete = T;
 }
 
