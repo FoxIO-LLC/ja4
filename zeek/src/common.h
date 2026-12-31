@@ -19,4 +19,5 @@ namespace FINGERPRINT {
     std::string table_to_json_string_cpp(const zeek::TableVal* table);
     std::vector<std::string> convert_string_vector_cpp(const zeek::IntrusivePtr<zeek::VectorVal>& vec_val);
     std::vector<uint32_t> convert_count_vector_to_u32_cpp(const zeek::IntrusivePtr<zeek::VectorVal>& vec_val);
+    std::string alpn_for_hash_cpp(const std::string& alpn);
 }

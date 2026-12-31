@@ -196,4 +196,26 @@ namespace FINGERPRINT {
     
         return result;
     }
+
+    // The two-character ALPN section shared by JA4 and JA4S
+    // (technical_details/JA4.md, "ALPN Extension Value"): "00" for an empty
+    // value, the first and last characters when both are ASCII alphanumeric,
+    // and otherwise the first and last characters of the value's hex
+    // representation (high nibble of the first byte, low nibble of the last).
+    std::string alpn_for_hash_cpp(const std::string& alpn) {
+        if (alpn.empty())
+            return "00";
+
+        auto is_alnum = [](unsigned char ch) {
+            return (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
+        };
+
+        unsigned char first = static_cast<unsigned char>(alpn.front());
+        unsigned char last = static_cast<unsigned char>(alpn.back());
+        if (is_alnum(first) && is_alnum(last))
+            return std::string{static_cast<char>(first), static_cast<char>(last)};
+
+        static const char hex[] = "0123456789abcdef";
+        return std::string{hex[first >> 4], hex[last & 0x0f]};
+    }
 }

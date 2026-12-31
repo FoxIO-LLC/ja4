@@ -72,13 +72,10 @@ std::string make_a(TransportProto transport_proto, std::string conn_service, std
     std::string ec_count_hash = ec_stream.str();
 
 
-    // Get ALPN first and last character
+    // ALPN section from the first ALPN value, "00" if there is none
     std::string alpn_for_hash = "00";
-    if (!alpns.empty() && !alpns[0].empty()){
-        const std::string& first_alpn = {alpns[0][0]};
-        const std::string& last_alpn = {alpns[0].back()};
-        alpn_for_hash = first_alpn.substr(0, 1) + last_alpn.substr(last_alpn.size() - 1, 1);
-    }
+    if (!alpns.empty())
+        alpn_for_hash = alpn_for_hash_cpp(alpns[0]);
 
     // Assemble JA4_a string
     std::string a = proto_for_hash + version_for_hash + sni_for_hash + cs_count_for_hash + ec_count_hash + alpn_for_hash;
